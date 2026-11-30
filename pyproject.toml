@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sitio"
 version = "0.1.0"
-description = "Site suitability dashboard for Azcapotzalco, CDMX: open data harmonized on an H3 grid."
+description = "Tablero de aptitud de sitio para Azcapotzalco, CDMX: datos abiertos armonizados en una cuadrícula H3."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
@@ -25,7 +25,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pytest>=8", "ruff>=0.6", "matplotlib>=3.8"]
 
 [tool.setuptools.packages.find]
 include = ["sitio*"]

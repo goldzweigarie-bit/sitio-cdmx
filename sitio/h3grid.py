@@ -1,4 +1,4 @@
-"""The analysis grid: H3 hexagons covering the study area."""
+"""La cuadrícula de análisis: hexágonos H3 que cubren el área de estudio."""
 
 from __future__ import annotations
 
@@ -11,17 +11,18 @@ from .config import CRS_METRIC, CRS_WGS84
 
 
 def cell_polygon(cell: str) -> Polygon:
-    """H3 cell -> shapely polygon in (lng, lat) order."""
+    """Celda H3 -> polígono de shapely en orden (lng, lat)."""
     return Polygon([(lng, lat) for lat, lng in h3.cell_to_boundary(cell)])
 
 
 def build_grid(area: BaseGeometry, res: int, buffer_m: float = 300.0) -> gpd.GeoDataFrame:
-    """Every H3 cell at `res` that touches `area` (WGS84).
+    """Todas las celdas H3 de resolución `res` que tocan `area` (WGS84).
 
-    H3 polyfill keeps cells whose centre falls inside the polygon, which misses cells
-    on the edge. Buffering first, then keeping only cells that intersect the real
-    boundary, gives full coverage. `share_inside` is the part of each cell inside the
-    area (1.0 for interior cells), used to compute densities on land that counts.
+    El polyfill de H3 solo conserva las celdas cuyo centro cae dentro del polígono, y
+    pierde las del borde. Ampliar primero el polígono y luego quedarse con las celdas
+    que tocan el límite real da cobertura completa. `share_inside` es la parte de cada
+    celda dentro del área (1.0 en las interiores); sirve para calcular densidades
+    solo sobre el suelo que cuenta.
     """
     area_m = gpd.GeoSeries([area], crs=CRS_WGS84).to_crs(CRS_METRIC)
     buffered = area_m.buffer(buffer_m).to_crs(CRS_WGS84).iloc[0]

@@ -1,61 +1,64 @@
 # sitio-cdmx
 
-Site suitability dashboard for **Azcapotzalco, Mexico City**. Open data layers are
-harmonized onto one H3 grid (resolution 9, ~0.1 km² per cell) in PostGIS, scored
-for retail and light-industrial use, and shown on an interactive map.
+Tablero de **aptitud de sitio** para **Azcapotzalco, Ciudad de México**. Capas de
+datos abiertos se armonizan en una sola cuadrícula H3 (resolución 9, ~0.1 km² por
+celda) en PostGIS, se califican para uso comercial e industrial ligero y se
+muestran en un mapa interactivo.
 
-Status: week 1. Layers built so far are boundaries + grid, census and roads.
+Estado: semana 2. Capas listas: límites + cuadrícula, censo, vialidades y DENUE.
 
-## Quick start
+## Inicio rápido
 
-Requires Docker (Docker Desktop or OrbStack) and `make`.
+Requiere Docker Desktop y `make`.
 
 ```bash
-cp .env.example .env
-make build && make up        # PostGIS, API on :8000, map on :8080
-make all                     # download and load every layer (~5-10 min the first time)
+cp .env.example .env          # agrega DENUE_TOKEN
+make build && make up         # PostGIS, API en :8000, mapa en :8080
+make all                      # descarga y carga todas las capas (~5-10 min la primera vez)
 open http://localhost:8080
 ```
 
-One layer at a time:
+Una capa a la vez:
 
 ```bash
-make layer LAYER=boundaries   # must run first: it builds the H3 grid
+make layer LAYER=boundaries   # va primero: construye la cuadrícula H3
 make layer LAYER=census
 make layer LAYER=roads
+make layer LAYER=denue        # requiere DENUE_TOKEN en .env
 ```
 
-If INEGI moves a file, the command prints the page to download it from and the
-path to save it at, then `make process LAYER=<name>` continues from there. A
-direct URL can also be overridden in `.env` (`SOURCE_URL_CENSUS=...`).
+Si el INEGI mueve un archivo, el comando imprime la página de donde bajarlo y la
+ruta donde guardarlo; después `make process LAYER=<nombre>` sigue desde ahí. También
+se puede cambiar la URL directa en `.env` (`SOURCE_URL_CENSUS=...`).
 
-## Layout
+## Estructura
 
 ```text
-sitio/            pipeline package: python -m sitio {ingest,process,run} <layer|all>
-  config.py       study area, CRS, H3 resolution, source URLs
-  download.py     async downloads: semaphore, retries, manifests, Gantt traces
-  harmonize.py    suppressed-count filling and area-weighted transfer (pure pandas)
-  h3grid.py       H3 grid with full edge coverage
-  layers/         one module per layer: boundaries, census, roads
-api/              FastAPI, served by gunicorn with prefork workers
-web/              MapLibre map behind nginx (proxies /api)
-db/init/          SQL run when the database is first created
-bench/            benchmark scripts, traces and results
+sitio/            paquete del pipeline: python -m sitio {ingest,process,run} <capa|all>
+  config.py       área de estudio, CRS, resolución H3, URL de las fuentes
+  download.py     descargas asíncronas: semáforo, reintentos, manifiestos, trazas de Gantt
+  harmonize.py    relleno de conteos suprimidos y reparto por área (pandas puro)
+  h3grid.py       cuadrícula H3 con cobertura completa del borde
+  denue_api.py    consultas paginadas al DENUE y clasificación SCIAN
+  layers/         un módulo por capa: boundaries, census, roads, denue
+api/              FastAPI, servida por gunicorn con workers prefork
+web/              mapa MapLibre detrás de nginx (que redirige /api)
+db/init/          SQL que corre al crear la base
+bench/            scripts de benchmark, trazas y resultados
 tests/            pytest
 ```
 
-## Workflow
+## Flujo de trabajo
 
-Each layer goes through the same loop: issue → branch `layer/<name>` → ingest →
-process → load → test → benchmark → expose in the API and map → PR (CI green) →
-`make snapshot` and tag. `make help` lists every command.
+Cada capa pasa por el mismo ciclo: issue → rama `layer/<nombre>` → ingesta →
+procesamiento → carga → pruebas → benchmark → exponer en la API y el mapa → PR
+(CI en verde) → `make snapshot` y etiqueta. `make help` lista todos los comandos.
 
-## Data
+## Datos
 
-See [DATA_LICENSES.md](DATA_LICENSES.md). Data is never committed; `make all`
-rebuilds it.
+Ver [DATA_LICENSES.md](DATA_LICENSES.md). Los datos nunca se suben al repositorio;
+`make all` los reconstruye.
 
-## License
+## Licencia
 
 MIT

@@ -1,45 +1,49 @@
 COMPOSE := docker compose
 RUN     := $(COMPOSE) run --rm worker
 LAYER   ?= all
+STAGE   ?= ingest
 
-.PHONY: help build up down logs ingest process layer all test lint psql snapshot
+.PHONY: help build up down logs ingest process layer all test lint bench psql snapshot
 
-help:  ## List targets
+help:  ## Lista los comandos
 	@grep -E '^[a-z-]+:.*##' Makefile | sed 's/:.*##/ -/'
 
-build:  ## Build the worker and API images
+build:  ## Construye las imágenes del worker y la API
 	$(COMPOSE) --profile tools build
 
-up:  ## Start db, api and web (map at http://localhost:8080)
+up:  ## Levanta db, api y web (mapa en http://localhost:8080)
 	$(COMPOSE) up -d db api web
 
-down:  ## Stop everything (data stays in the pgdata volume)
+down:  ## Detiene todo (los datos quedan en el volumen pgdata)
 	$(COMPOSE) down
 
-logs:  ## Follow API logs
+logs:  ## Sigue los logs de la API
 	$(COMPOSE) logs -f api
 
-ingest:  ## Step 3: download raw data, e.g. make ingest LAYER=census
+ingest:  ## Paso 3: descarga datos crudos, p. ej. make ingest LAYER=census
 	$(RUN) python -m sitio ingest $(LAYER)
 
-process:  ## Steps 4-5: clean, aggregate to H3, load to PostGIS
+process:  ## Pasos 4-5: limpia, agrega a H3 y carga en PostGIS
 	$(RUN) python -m sitio process $(LAYER)
 
-layer: ingest process  ## Ingest + process one layer
+layer: ingest process  ## Ingesta + procesamiento de una capa
 
-all:  ## Run every layer in order
+all:  ## Corre todas las capas en orden
 	$(RUN) python -m sitio run all
 
-test:  ## Step 6: run the test suite
+test:  ## Paso 6: corre las pruebas
 	$(RUN) pytest -q
 
-lint:  ## Ruff lint
+lint:  ## Revisa el código con ruff
 	$(RUN) ruff check .
 
-psql:  ## Open a psql shell
+bench:  ## Paso 7: benchmark, p. ej. make bench STAGE=ingest
+	$(RUN) python bench/bench_$(STAGE).py
+
+psql:  ## Abre una consola psql
 	$(COMPOSE) exec db psql -U $${POSTGRES_USER:-sitio} $${POSTGRES_DB:-sitio}
 
-snapshot:  ## Step 10: dump PostGIS to snapshots/ for the hosted demo
+snapshot:  ## Paso 10: respaldo de PostGIS en snapshots/ para la demo
 	mkdir -p snapshots
 	$(COMPOSE) exec -T db pg_dump -U $${POSTGRES_USER:-sitio} -Fc $${POSTGRES_DB:-sitio} > snapshots/sitio-$$(date +%Y%m%d).dump
 	@ls -lh snapshots | tail -1

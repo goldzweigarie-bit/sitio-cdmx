@@ -1,15 +1,17 @@
-"""One module per data layer. Each exposes `ingest(force)` and `process()`.
+"""Un módulo por capa de datos. Cada uno expone `process()` y una forma de descarga:
+`DOWNLOADS` (archivos), `fetch(force)` (cliente bloqueante) o `afetch(force)` (asíncrono).
 
-ORDER is the build order: later layers read the grid and boundary that
-`boundaries` produces.
+ORDER es el orden de construcción: las capas posteriores leen la cuadrícula y el
+límite que produce `boundaries`.
 """
 
-from . import boundaries, census, roads
+from . import boundaries, census, denue, roads
 
 LAYERS = {
     "boundaries": boundaries,
     "census": census,
     "roads": roads,
+    "denue": denue,
 }
 
 ORDER = list(LAYERS)

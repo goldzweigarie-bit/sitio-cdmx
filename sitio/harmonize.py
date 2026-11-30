@@ -1,12 +1,13 @@
-"""Pure-pandas harmonization steps, kept free of geometry so they are easy to test.
+"""Pasos de armonización en pandas puro, sin geometría, para que sean fáciles de probar.
 
-Two problems the census needs solved before it can go on the H3 grid:
+Dos problemas que el censo necesita resolver antes de pasar a la cuadrícula H3:
 
-1. INEGI suppresses small counts (shown as "*") to protect privacy. The AGEB total is
-   still published, so the missing people are known in aggregate: `fill_suppressed`
-   spreads the gap evenly over the suppressed manzanas of each AGEB.
-2. Manzanas and hexagons don't line up. `area_weighted` moves counts from source
-   polygons to target cells in proportion to overlapping area.
+1. El INEGI suprime conteos pequeños (aparecen como "*") para proteger la privacidad.
+   El total del AGEB sí se publica, así que las personas faltantes se conocen en
+   agregado: `fill_suppressed` reparte la diferencia por igual entre las manzanas
+   suprimidas de cada AGEB.
+2. Manzanas y hexágonos no coinciden. `area_weighted` pasa conteos de los polígonos
+   de origen a las celdas de destino en proporción al área compartida.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ SUPPRESSED = {"*", "N/D", "N/A", ""}
 
 
 def to_numeric_inegi(s: pd.Series) -> pd.Series:
-    """INEGI CSV value -> float; suppressed or not-available markers -> NaN."""
+    """Valor del CSV del INEGI -> float; marcas de suprimido o no disponible -> NaN."""
     s = s.astype("string").str.strip()
     return pd.to_numeric(s.where(~s.isin(SUPPRESSED)), errors="coerce").astype("float64")
 
@@ -25,13 +26,13 @@ def to_numeric_inegi(s: pd.Series) -> pd.Series:
 def fill_suppressed(
     parts: pd.DataFrame, totals: pd.DataFrame, group: str, cols: list[str]
 ) -> pd.DataFrame:
-    """Fill NaN counts in `parts` so each group sums to its published total.
+    """Rellena los NaN de `parts` para que cada grupo sume su total publicado.
 
-    parts:  one row per manzana, with `group` (the AGEB key) and NaN where suppressed.
-    totals: one row per group with the published AGEB total for each column.
+    parts:  una fila por manzana, con `group` (la clave del AGEB) y NaN donde se suprimió.
+    totals: una fila por grupo con el total publicado del AGEB para cada columna.
 
-    The residual (total - sum of known values) is split evenly among the group's
-    suppressed rows and clipped at 0. If a total is itself missing, NaNs become 0.
+    El residuo (total - suma de los valores conocidos) se reparte por igual entre las
+    filas suprimidas del grupo, con mínimo 0. Si falta el total, los NaN pasan a 0.
     """
     out = parts.copy()
     tot = totals.set_index(group)
@@ -53,12 +54,12 @@ def area_weighted(
     cols: list[str],
     share: str = "share",
 ) -> pd.DataFrame:
-    """Move counts from source units to target cells by overlap share.
+    """Pasa conteos de unidades de origen a celdas de destino según la fracción traslapada.
 
-    pieces: one row per (source, target) overlap with `share` = overlap area / source area.
-    values: one row per source unit with the count columns.
+    pieces: una fila por traslape (origen, destino) con `share` = área traslapada / área de origen.
+    values: una fila por unidad de origen con las columnas de conteo.
 
-    A source fully covered by targets has shares summing to 1, so totals are conserved.
+    Un origen cubierto por completo tiene fracciones que suman 1, así que se conservan los totales.
     """
     merged = pieces[[source, target, share]].merge(values[[source, *cols]], on=source, how="inner")
     merged[cols] = merged[cols].mul(merged[share], axis=0)

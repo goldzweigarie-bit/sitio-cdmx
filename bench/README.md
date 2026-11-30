@@ -1,16 +1,18 @@
 # Benchmarks
 
-Every benchmark reports the machine (`os.cpu_count()`), the base each speedup is
-measured against, and the median of 3 runs.
+Cada benchmark reporta la máquina (`os.cpu_count()`), la base contra la que se mide
+cada aceleración y la mediana de 3 corridas.
 
-| Stage | Question | Script | Status |
+| Etapa | Pregunta | Script | Estado |
 | --- | --- | --- | --- |
-| Ingest | Sequential vs. threads vs. async downloads | `bench_ingest.py` | week 2 |
-| Morphology | Python loop vs. vectorized shapely | `bench_morphology.py` | week 2 |
-| Segmentation | T(1), T(2), T(4), T(8) with a process pool | `bench_segment.py` | week 3 |
-| API | Requests/s at K = 1, 2, 4 prefork workers | `bench_api.py` | week 4 |
+| Ingesta | Descargas secuenciales vs. hilos vs. asíncronas | `bench_ingest.py` | semana 2 |
+| Morfología | Bucle en Python vs. shapely vectorizado | `bench_morphology.py` | semana 2 |
+| Segmentación | T(1), T(2), T(4), T(8) con un pool de procesos | `bench_segment.py` | semana 3 |
+| API | Peticiones/s con K = 1, 2, 4 workers prefork | `bench_api.py` | semana 4 |
 
-`python -m sitio ingest ...` already writes a Gantt trace of every download to
-`bench/traces/` (one JSON event per task: start, end, status).
+`python -m sitio ingest ...` ya escribe una traza de Gantt de cada descarga en
+`bench/traces/` (un evento JSON por tarea: inicio, fin, estado).
 
-Results go in `results.md`.
+Los resultados van en `bench/results/`; las figuras, en `bench/figures/`.
+
+Correr: `docker compose run --rm worker python bench/bench_ingest.py`.

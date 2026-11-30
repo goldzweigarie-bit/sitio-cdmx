@@ -1,9 +1,9 @@
-"""Read-only API over PostGIS. Every request reads the database; no state in memory.
+"""API de solo lectura sobre PostGIS. Cada petición lee la base; no hay estado en memoria.
 
-GET /health           database reachable
-GET /layers           layer tables and their numeric fields
-GET /hexes?layer=...  H3 grid joined with one layer, as GeoJSON
-GET /boundary         Azcapotzalco outline, as GeoJSON
+GET /health           la base responde
+GET /layers           tablas de capas y sus campos numéricos
+GET /hexes?layer=...  cuadrícula H3 unida con una capa, en GeoJSON
+GET /boundary         contorno de Azcapotzalco, en GeoJSON
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ from psycopg_pool import ConnectionPool
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://sitio:sitio@localhost:5433/sitio")
 
-# One small pool per worker process. Bounded: a burst of requests waits for a
-# connection instead of opening one per request.
+# Un pool pequeño por proceso worker. Acotado: una ráfaga de peticiones espera una
+# conexión en lugar de abrir una por petición.
 pool = ConnectionPool(DATABASE_URL, min_size=1, max_size=5, open=False)
 
 
@@ -68,10 +68,10 @@ def layers() -> dict[str, list[str]]:
 
 @app.get("/hexes")
 def hexes(layer: str = Query(..., pattern=r"^[a-z0-9_]+$")) -> Response:
-    # The table name can't be a bound parameter, so it is checked against the
-    # catalogue and then quoted as an identifier: no user text reaches the SQL.
+    # El nombre de la tabla no puede ser un parámetro, así que se valida contra el
+    # catálogo y luego se cita como identificador: ningún texto del usuario llega al SQL.
     if layer not in _layers():
-        raise HTTPException(404, f"unknown layer {layer!r}")
+        raise HTTPException(404, f"capa desconocida {layer!r}")
     q = sql.SQL("""
         SELECT json_build_object(
           'type', 'FeatureCollection',
@@ -103,5 +103,5 @@ def boundary() -> Response:
     with pool.connection() as conn:
         row = conn.execute(q).fetchone()
     if row is None:
-        raise HTTPException(404, "run the boundaries layer first")
+        raise HTTPException(404, "corre primero la capa boundaries")
     return _geojson(row[0])

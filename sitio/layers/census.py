@@ -1,12 +1,12 @@
-"""Layer 2: Censo 2020 by manzana, harmonized onto the H3 grid.
+"""Capa 2: Censo 2020 por manzana, armonizado a la cuadrícula H3.
 
-Steps
-  1. Keep Azcapotzalco rows; split AGEB totals from manzana rows.
-  2. Fill suppressed manzana counts from the AGEB totals (harmonize.fill_suppressed).
-  3. Intersect manzana polygons with H3 cells; move counts by area (harmonize.area_weighted).
-  4. Check that the hex totals add back up to the published alcaldía total.
+Pasos
+  1. Conservar las filas de Azcapotzalco; separar totales de AGEB y filas de manzana.
+  2. Rellenar los conteos suprimidos con los totales del AGEB (harmonize.fill_suppressed).
+  3. Intersectar manzanas con celdas H3; repartir conteos por área (harmonize.area_weighted).
+  4. Verificar que los totales por hexágono sumen el total publicado de la alcaldía.
 
-Output: layer_census (h3_index, counts, densities per km2 inside the alcaldía)
+Salida: layer_census (h3_index, conteos, densidades por km2 dentro de la alcaldía)
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from ._files import extract, find_one
 DOWNLOADS = ["census"]
 OUT = CLEAN_DIR / "census"
 
-# Counts only: averages and percentages can't be split by area.
+# Solo conteos: promedios y porcentajes no se pueden repartir por área.
 COLS = ["POBTOT", "POB15_64", "PEA", "VIVTOT", "TVIVHAB"]
 MIN_CONSERVED = 0.97
 
@@ -38,7 +38,7 @@ def _read_csv() -> pd.DataFrame:
 
 
 def tidy(raw: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, float]:
-    """-> (manzana rows, AGEB total rows, published alcaldía POBTOT)."""
+    """-> (filas de manzana, filas de total por AGEB, POBTOT publicado de la alcaldía)."""
     df = raw.copy()
     for col, width in [("ENTIDAD", 2), ("MUN", 3), ("LOC", 4), ("AGEB", 4), ("MZA", 3)]:
         df[col] = df[col].astype(str).str.strip().str.zfill(width)
@@ -57,7 +57,7 @@ def tidy(raw: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, float]:
 
 
 def overlap_shares(polys: gpd.GeoDataFrame, cells: gpd.GeoDataFrame, key: str) -> pd.DataFrame:
-    """(key, h3_index, share) where share = overlap area / polygon area, in metres."""
+    """(llave, h3_index, share) con share = área traslapada / área del polígono, en metros."""
     polys_m = polys[[key, "geometry"]].to_crs(CRS_METRIC)
     polys_m["src_area"] = polys_m.area
     pieces = gpd.overlay(
@@ -88,12 +88,12 @@ def process() -> None:
 
     conserved = out["pobtot"].sum() / published if published else float("nan")
     print(
-        f"census: {len(filled)} manzanas -> {len(out)} cells; "
-        f"POBTOT on grid {out['pobtot'].sum():,.0f} of {published:,.0f} published "
-        f"({conserved:.1%}); {len(unmatched)} manzanas without a polygon"
+        f"census: {len(filled)} manzanas -> {len(out)} celdas; "
+        f"POBTOT en la cuadrícula {out['pobtot'].sum():,.0f} de {published:,.0f} publicado "
+        f"({conserved:.1%}); {len(unmatched)} manzanas sin polígono"
     )
     if conserved < MIN_CONSERVED:
-        raise ValueError(f"only {conserved:.1%} of the population reached the grid")
+        raise ValueError(f"solo {conserved:.1%} de la población llegó a la cuadrícula")
 
     OUT.mkdir(parents=True, exist_ok=True)
     out.to_parquet(OUT / "census_h3.parquet", index=False)

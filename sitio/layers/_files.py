@@ -1,4 +1,4 @@
-"""Small file helpers shared by layers."""
+"""Utilidades de archivos compartidas por las capas."""
 
 from __future__ import annotations
 
@@ -8,11 +8,11 @@ from pathlib import Path
 
 
 def extract(zip_path: Path) -> Path:
-    """Unzip next to the archive once; return the folder."""
+    """Descomprime una sola vez junto al archivo; devuelve la carpeta."""
     if not zip_path.exists():
         raise FileNotFoundError(
-            f"{zip_path} is missing. Run `make ingest` for this layer, or download it by "
-            "hand from the source page in sitio/config.py and put it at that path."
+            f"Falta {zip_path}. Corre `make ingest` para esta capa, o descárgalo a mano "
+            "de la página de la fuente en sitio/config.py y ponlo en esa ruta."
         )
     out = zip_path.with_suffix("")
     marker = out / ".extracted"
@@ -25,7 +25,7 @@ def extract(zip_path: Path) -> Path:
 
 
 def find_one(root: Path, pattern: str) -> Path:
-    """The single file under `root` matching `pattern` (case-insensitive on the name)."""
+    """El único archivo bajo `root` que coincide con `pattern` (sin distinguir mayúsculas)."""
     pat = pattern.lower()
     hits = [
         p
@@ -33,5 +33,5 @@ def find_one(root: Path, pattern: str) -> Path:
         if p.is_file() and "__MACOSX" not in p.parts and fnmatch(p.name.lower(), pat)
     ]
     if len(hits) != 1:
-        raise FileNotFoundError(f"expected one {pattern!r} under {root}, found {len(hits)}")
+        raise FileNotFoundError(f"se esperaba un {pattern!r} en {root}, se encontraron {len(hits)}")
     return hits[0]

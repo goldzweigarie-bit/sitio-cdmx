@@ -1,0 +1,12 @@
+# Lo que no entra al contexto de construcción de Docker.
+# Sin esto, `data/` (cientos de MB) se copia en cada `make build`.
+data/
+snapshots/
+bench/traces/
+bench/figures/
+.git/
+.env
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/

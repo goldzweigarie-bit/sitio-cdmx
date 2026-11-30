@@ -7,12 +7,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Install dependencies first so code edits don't invalidate this layer.
+# Instala dependencias primero para que editar código no invalide esta capa.
 COPY pyproject.toml README.md ./
 COPY sitio/__init__.py sitio/__init__.py
-RUN pip install ".[dev]"
+# Tiempo de espera y reintentos más generosos: PyPI puede ser lento desde casa.
+RUN pip install --default-timeout=120 --retries 10 ".[dev]"
 
-# The repo is bind-mounted at /app in docker-compose, so edits apply without a rebuild.
+# El repo se monta en /app en docker-compose: los cambios aplican sin reconstruir.
 COPY . .
 
 CMD ["python", "-m", "sitio", "--help"]

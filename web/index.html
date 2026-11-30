@@ -26,9 +26,9 @@
 <div id="map"></div>
 <div id="panel">
   <h1>Azcapotzalco · H3 res 9</h1>
-  <label for="layer">Layer</label>
+  <label for="layer">Capa</label>
   <select id="layer"></select>
-  <label for="field">Field</label>
+  <label for="field">Campo</label>
   <select id="field"></select>
   <div id="legend"></div>
   <div id="status"></div>
@@ -44,7 +44,7 @@ const map = new maplibregl.Map({
   style: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
   center: [-99.185, 19.487],
   zoom: 12.3,
-  attributionControl: { customAttribution: "Datos: INEGI, © OpenStreetMap contributors" },
+  attributionControl: { customAttribution: "Datos: INEGI, © colaboradores de OpenStreetMap" },
 });
 map.addControl(new maplibregl.NavigationControl(), "top-right");
 
@@ -74,9 +74,9 @@ async function loadLayer() {
   const layer = $("layer").value;
   $("field").innerHTML = layers[layer]
     .map((f) => `<option>${f}</option>`).join("");
-  $("status").textContent = "Loading…";
+  $("status").textContent = "Cargando…";
   const res = await fetch(`/api/hexes?layer=${encodeURIComponent(layer)}`);
-  if (!res.ok) { $("status").textContent = `API error ${res.status}`; return; }
+  if (!res.ok) { $("status").textContent = `Error de la API ${res.status}`; return; }
   data = await res.json();
   $("status").textContent = "";
   map.getSource("hexes").setData(data);
@@ -99,12 +99,12 @@ map.on("load", async () => {
     }
     layers = await (await fetch("/api/layers")).json();
   } catch (e) {
-    $("status").textContent = "API not reachable. Is `make up` running?";
+    $("status").textContent = "No se alcanza la API. ¿Está corriendo `make up`?";
     return;
   }
   const names = Object.keys(layers);
   if (!names.length) {
-    $("status").textContent = "No layers yet. Run `make layer LAYER=census`.";
+    $("status").textContent = "Aún no hay capas. Corre `make layer LAYER=census`.";
     return;
   }
   $("layer").innerHTML = names.map((n) => `<option>${n}</option>`).join("");
