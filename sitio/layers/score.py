@@ -1,0 +1,138 @@
+"""Capa 7: calificación de aptitud por celda, perfiles comercial e industrial.
+
+Lee las salidas limpias de las capas anteriores (census, roads, denue, buildings,
+hazards), arma las variables de sitio/scoring.py y escribe layer_score:
+
+  retail_score, industrial_score   0–100 con penalización por riesgo
+  retail_base, industrial_base     0–100 sin penalización
+  z_<variable>                     cada variable normalizada (0–1, 1 = favorable)
+  risk                             0–0.5, de la capa hazards
+
+También guarda las variables crudas en layer_features, para que la API pueda
+recalcular la calificación con otros pesos.
+
+Aproximaciones de esta versión (se reemplazan en la semana 3):
+  * "a pie" y "en auto" son anillos H3, no rutas sobre la red vial
+  * la actividad en calle se aproxima con comercios del DENUE; luego vendrá de
+    la segmentación de imágenes de calle
+  * los anillos solo cuentan celdas dentro de la alcaldía (efecto de borde)
+"""
+
+from __future__ import annotations
+
+import geopandas as gpd
+import pandas as pd
+
+from .. import db
+from ..config import CLEAN_DIR, CRS_METRIC
+from ..scoring import WEIGHTS, normalize, score
+from . import boundaries
+
+DOWNLOADS: list[str] = []  # no descarga nada: combina capas ya procesadas
+OUT = CLEAN_DIR / "score"
+PRIMARY = {"motorway", "trunk", "primary", "motorway_link", "trunk_link", "primary_link"}
+K_WALK, K_DRIVE, K_COMPETITION = 4, 10, 3
+
+
+def _read(layer: str, name: str) -> pd.DataFrame:
+    path = CLEAN_DIR / layer / name
+    if not path.exists():
+        raise FileNotFoundError(f"falta {path}: corre primero `make layer LAYER={layer}`")
+    return pd.read_parquet(path)
+
+
+def ring_sum(values: pd.Series, k: int) -> pd.Series:
+    """Suma de `values` (indexado por h3_index) en el disco H3 de radio k de cada celda."""
+    import h3
+
+    lookup = values.to_dict()
+    return pd.Series(
+        {cell: sum(lookup.get(n, 0.0) for n in h3.grid_disk(cell, k)) for cell in values.index},
+        dtype="float64",
+    )
+
+
+def dist_to_primary(grid: gpd.GeoDataFrame, edges: pd.DataFrame) -> pd.Series:
+    """Distancia en metros del centro de cada celda a la vía primaria más cercana."""
+    roads = gpd.GeoDataFrame(edges, geometry="geometry")
+    if roads.crs is None:
+        roads = roads.set_crs("EPSG:4326")
+    primary = roads[roads["highway"].isin(PRIMARY)].to_crs(CRS_METRIC)[["geometry"]]
+    centers = gpd.GeoDataFrame(
+        grid[["h3_index"]], geometry=grid.to_crs(CRS_METRIC).centroid, crs=CRS_METRIC
+    )
+    near = gpd.sjoin_nearest(centers, primary, distance_col="dist_m", how="left")
+    return near.groupby("h3_index")["dist_m"].min()
+
+
+def features() -> pd.DataFrame:
+    grid = boundaries.grid()
+    census = _read("census", "census_h3.parquet").set_index("h3_index")
+    denue = _read("denue", "denue_h3.parquet").set_index("h3_index")
+    buildings = _read("buildings", "buildings_h3.parquet").set_index("h3_index")
+    edges = gpd.read_parquet(CLEAN_DIR / "roads" / "edges.parquet")
+
+    idx = grid["h3_index"]
+    big_retail = denue["est_retail_large"]
+    f = pd.DataFrame(index=idx)
+    f["pop_walk"] = ring_sum(census["pobtot"], K_WALK)
+    f["workforce_drive"] = ring_sum(census["pob15_64"], K_DRIVE)
+    f["dist_primary_m"] = dist_to_primary(grid, edges)
+    f["competition"] = ring_sum(big_retail, K_COMPETITION)
+    f["street_activity"] = denue["est_retail"] + denue["est_food_service"]
+    f["large_share"] = buildings["large_share"]
+    f["coverage"] = buildings["coverage"]
+    return f.reindex(idx)
+
+
+def process() -> None:
+    f = features()
+    risk = _read("hazards", "hazards_h3.parquet").set_index("h3_index")["risk"].reindex(f.index)
+    z = normalize(f)
+
+    out = pd.DataFrame(index=f.index)
+    for profile, weights in WEIGHTS.items():
+        s = score(z, weights, risk.fillna(risk.median()))
+        out[f"{profile}_score"] = s["score"]
+        out[f"{profile}_base"] = s["base"]
+    out["risk"] = risk
+    out = out.join(z.add_prefix("z_").round(3)).reset_index(names="h3_index")
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    out.to_parquet(OUT / "score_h3.parquet", index=False)
+    f.reset_index(names="h3_index").to_parquet(OUT / "features_h3.parquet", index=False)
+    db.write_layer(out, "score")
+    db.write_layer(f.reset_index(names="h3_index").round(1), "features")
+
+    _sanity(out, f)
+
+
+def _sanity(out: pd.DataFrame, f: pd.DataFrame) -> None:
+    """Imprime qué hay en las 10 mejores celdas de cada perfil."""
+    estab_path = CLEAN_DIR / "denue" / "establishments.parquet"
+    estab = pd.read_parquet(estab_path) if estab_path.exists() else None
+    denue = _read("denue", "denue_h3.parquet").set_index("h3_index")
+
+    for profile in WEIGHTS:
+        top = out.nlargest(10, f"{profile}_score")["h3_index"]
+        print(
+            f"--- {profile}: 10 mejores celdas, calificación "
+            f"{out[f'{profile}_score'].nlargest(10).min():.0f}"
+            f"–{out[f'{profile}_score'].max():.0f} (mediana de la alcaldía "
+            f"{out[f'{profile}_score'].median():.0f})"
+        )
+        cols = (
+            ["est_manufacturing", "est_logistics", "est_wholesale"]
+            if profile == "industrial"
+            else ["est_retail_large", "est_retail"]
+        )
+        for c in cols:
+            print(
+                f"    {c}: {denue.loc[top, c].mean():.1f} en el top 10 vs "
+                f"{denue[c].mean():.1f} promedio"
+            )
+        key = "large_share" if profile == "industrial" else "pop_walk"
+        print(f"    {key}: {f.loc[top, key].mean():,.2f} en el top 10 vs {f[key].mean():,.2f}")
+        if estab is not None and "Colonia" in estab.columns:
+            col = estab[estab["h3_index"].isin(top)]["Colonia"].value_counts().head(3)
+            print(f"    colonias más frecuentes: {', '.join(col.index)}")
