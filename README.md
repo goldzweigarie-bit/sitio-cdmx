@@ -5,7 +5,7 @@ datos abiertos se armonizan en una sola cuadrícula H3 (resolución 9, ~0.1 km²
 celda) en PostGIS, se califican para uso comercial e industrial ligero y se
 muestran en un mapa interactivo.
 
-Estado: semana 2. Capas listas: límites + cuadrícula, censo, vialidades y DENUE.
+Estado: semana 2. Capas listas: límites + cuadrícula, censo, vialidades, DENUE y edificios.
 
 ## Inicio rápido
 
@@ -25,6 +25,7 @@ make layer LAYER=boundaries   # va primero: construye la cuadrícula H3
 make layer LAYER=census
 make layer LAYER=roads
 make layer LAYER=denue        # requiere DENUE_TOKEN en .env
+make layer LAYER=buildings    # huellas de Overture Maps
 ```
 
 Si el INEGI mueve un archivo, el comando imprime la página de donde bajarlo y la
@@ -40,7 +41,8 @@ sitio/            paquete del pipeline: python -m sitio {ingest,process,run} <ca
   harmonize.py    relleno de conteos suprimidos y reparto por área (pandas puro)
   h3grid.py       cuadrícula H3 con cobertura completa del borde
   denue_api.py    consultas paginadas al DENUE y clasificación SCIAN
-  layers/         un módulo por capa: boundaries, census, roads, denue
+  morphology.py   área, perímetro y compacidad de huellas (vectorizado y Python puro)
+  layers/         un módulo por capa: boundaries, census, roads, denue, buildings
 api/              FastAPI, servida por gunicorn con workers prefork
 web/              mapa MapLibre detrás de nginx (que redirige /api)
 db/init/          SQL que corre al crear la base
