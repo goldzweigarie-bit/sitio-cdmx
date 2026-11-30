@@ -96,8 +96,12 @@ def run_async(urls: list[str], workers: int) -> tuple[float, int, list[TraceEven
 METHODS = {"secuencial": run_sequential, "hilos": run_threads, "asyncio": run_async}
 
 
-def gantt(events: list[TraceEvent], title: str, path: Path) -> None:
-    import matplotlib
+def gantt(events: list[TraceEvent], title: str, path: Path) -> bool:
+    """Dibuja el Gantt; devuelve False si matplotlib no está instalado."""
+    try:
+        import matplotlib
+    except ModuleNotFoundError:
+        return False
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -115,6 +119,7 @@ def gantt(events: list[TraceEvent], title: str, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=130)
     plt.close(fig)
+    return True
 
 
 def main() -> None:
@@ -155,11 +160,13 @@ def main() -> None:
         busy = sum(e.end - e.start for e in last[name])
         in_flight = busy / max(e.end for e in last[name])  # L = suma de esperas / tiempo total
         rows.append((name, t, base / t, in_flight))
-        gantt(
+        drew = gantt(
             last[name],
             f"{name}: {args.pages} páginas, {t:.2f} s",
             HERE / "figures" / f"ingest_{name}.png",
         )
+        if not drew:
+            print("aviso: falta matplotlib (corre `make build`); se omiten los Gantt")
         write_trace(last[name], f"bench-ingest-{name}", TRACE_DIR)
 
     lines = [
