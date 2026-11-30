@@ -1,4 +1,4 @@
-"""Tests that need the geo stack (run inside the worker container: `make test`)."""
+"""Pruebas que requieren el stack geoespacial (corren en el contenedor worker: `make test`)."""
 
 import pandas as pd
 import pytest
@@ -11,7 +11,7 @@ from shapely.geometry import box  # noqa: E402
 from sitio.config import CRS_WGS84  # noqa: E402
 from sitio.h3grid import build_grid  # noqa: E402
 
-# ~2 km x 2 km box in Azcapotzalco
+# Caja de ~2 km x 2 km en Azcapotzalco
 AREA = box(-99.20, 19.47, -99.18, 19.49)
 
 
@@ -49,7 +49,7 @@ def test_census_tidy_splits_totals_and_manzanas():
             "MZA": "0",
             **base,
             "POBTOT": "30",
-        },  # alcaldía total
+        },  # total de la alcaldía
         {
             "ENTIDAD": "9",
             "MUN": "2",
@@ -58,7 +58,7 @@ def test_census_tidy_splits_totals_and_manzanas():
             "MZA": "0",
             **base,
             "POBTOT": "30",
-        },  # AGEB total
+        },  # total del AGEB
         {
             "ENTIDAD": "9",
             "MUN": "2",

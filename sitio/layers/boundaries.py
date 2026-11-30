@@ -1,10 +1,10 @@
-"""Layer 1: administrative boundaries (INEGI Marco Geoestadístico 2020) and the H3 grid.
+"""Capa 1: límites administrativos (INEGI, Marco Geoestadístico 2020) y la cuadrícula H3.
 
-Outputs
-  boundary_alcaldia   1 polygon, Azcapotzalco
-  boundary_ageb       urban AGEBs in the alcaldía
-  boundary_manzana    city blocks, the unit the census is published at
-  h3_grid             analysis cells with `share_inside`
+Salidas
+  boundary_alcaldia   1 polígono, Azcapotzalco
+  boundary_ageb       AGEB urbanas de la alcaldía
+  boundary_manzana    manzanas, la unidad en que se publica el censo
+  h3_grid             celdas de análisis con `share_inside`
 """
 
 from __future__ import annotations
@@ -23,22 +23,22 @@ OUT = CLEAN_DIR / "boundaries"
 def _read(folder, filename: str) -> gpd.GeoDataFrame:
     gdf = gpd.read_file(find_one(folder, filename), where=f"CVE_MUN = '{MUN}'")
     if gdf.empty:
-        raise ValueError(f"{filename}: no rows for CVE_MUN = {MUN}")
+        raise ValueError(f"{filename}: no hay filas con CVE_MUN = {MUN}")
     return gdf.to_crs(CRS_WGS84)
 
 
 def alcaldia() -> gpd.GeoDataFrame:
-    """The study-area polygon, for other layers. Requires `process()` to have run."""
+    """El polígono del área de estudio, para otras capas. Requiere haber corrido `process()`."""
     path = OUT / "alcaldia.parquet"
     if not path.exists():
-        raise FileNotFoundError("Run `make layer LAYER=boundaries` first.")
+        raise FileNotFoundError("Corre primero `make layer LAYER=boundaries`.")
     return gpd.read_parquet(path)
 
 
 def grid() -> gpd.GeoDataFrame:
     path = OUT / "h3_grid.parquet"
     if not path.exists():
-        raise FileNotFoundError("Run `make layer LAYER=boundaries` first.")
+        raise FileNotFoundError("Corre primero `make layer LAYER=boundaries`.")
     return gpd.read_parquet(path)
 
 
@@ -67,6 +67,6 @@ def process() -> None:
 
     print(
         f"{ALCALDIA_NAME}: {len(ageb)} AGEBs, {len(manz)} manzanas, "
-        f"{len(grid_)} H3 cells at res {H3_RES} "
-        f"({grid_['inside_km2'].sum():.1f} km2 inside the boundary)"
+        f"{len(grid_)} celdas H3 de resolución {H3_RES} "
+        f"({grid_['inside_km2'].sum():.1f} km2 dentro del límite)"
     )

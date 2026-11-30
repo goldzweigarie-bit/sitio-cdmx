@@ -1,4 +1,4 @@
-"""PostGIS helpers. Every layer table is keyed by `h3_index`."""
+"""Utilidades de PostGIS. Toda tabla de capa usa `h3_index` como llave."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ def engine() -> Engine:
 
 
 def write_geo(gdf: gpd.GeoDataFrame, table: str, key: str | None = None) -> None:
-    """Replace `table` with `gdf`, then add a spatial index and a key index."""
+    """Reemplaza `table` con `gdf` y luego agrega un índice espacial y uno de llave."""
     eng = engine()
     gdf.to_postgis(table, eng, if_exists="replace", index=False)
     with eng.begin() as conn:
@@ -29,10 +29,10 @@ def write_geo(gdf: gpd.GeoDataFrame, table: str, key: str | None = None) -> None
 
 
 def write_layer(df: pd.DataFrame, layer: str) -> str:
-    """Write a non-spatial layer table `layer_<name>`: one row per H3 cell."""
+    """Escribe una tabla de capa no espacial `layer_<nombre>`: una fila por celda H3."""
     table = f"layer_{layer}"
     if df["h3_index"].duplicated().any():
-        raise ValueError(f"{table}: duplicate h3_index values")
+        raise ValueError(f"{table}: valores de h3_index duplicados")
     eng = engine()
     df.to_sql(table, eng, if_exists="replace", index=False)
     with eng.begin() as conn:

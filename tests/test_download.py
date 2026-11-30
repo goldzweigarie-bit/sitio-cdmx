@@ -33,7 +33,7 @@ def test_gather_bounded_overlaps_waits():
 
     results, trace = _run(gather_bounded(range(10), wait, limit=10))
     total = max(e.end for e in trace)
-    assert total < 0.25  # 10 waits of 0.05 s overlapped, not 0.5 s in series
+    assert total < 0.25  # 10 esperas de 0.05 s solapadas, no 0.5 s en serie
 
 
 def test_gather_bounded_records_failures_without_stopping():

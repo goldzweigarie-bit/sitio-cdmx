@@ -2,16 +2,16 @@ name: sitio
 
 services:
   db:
-    # The official PostGIS image is published for amd64; OrbStack/Docker run it on
-    # Apple Silicon through Rosetta.
+    # La imagen oficial de PostGIS se publica para amd64; Docker la corre en
+    # Apple Silicon con Rosetta.
     image: postgis/postgis:16-3.4
     platform: linux/amd64
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-sitio}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sitio}
       POSTGRES_DB: ${POSTGRES_DB:-sitio}
-    # No host port: the worker and API reach the database as db:5432 on the
-    # compose network. Use `make psql` for a shell.
+    # Sin puerto en el host: el worker y la API llegan a la base como db:5432 en la
+    # red de compose. Para una consola: `make psql`.
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
@@ -21,7 +21,7 @@ services:
       timeout: 5s
       retries: 20
 
-  # Runs the pipeline on demand: `make ingest LAYER=census`. Not started by `up`.
+  # Corre el pipeline a demanda: `make ingest LAYER=census`. `up` no lo arranca.
   worker:
     build:
       context: .

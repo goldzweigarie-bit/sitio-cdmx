@@ -22,7 +22,7 @@ def test_fill_suppressed_restores_ageb_totals():
 
 def test_fill_suppressed_never_negative():
     parts = pd.DataFrame({"ageb": ["A", "A"], "pop": [50.0, None]})
-    totals = pd.DataFrame({"ageb": ["A"], "pop": [40.0]})  # known already exceeds total
+    totals = pd.DataFrame({"ageb": ["A"], "pop": [40.0]})  # lo conocido ya excede el total
     out = fill_suppressed(parts, totals, group="ageb", cols=["pop"])
     assert out.loc[1, "pop"] == 0.0
 

@@ -1,4 +1,4 @@
-"""Settings shared by every layer. Values come from the environment where it makes sense."""
+"""Ajustes compartidos por todas las capas. Los valores vienen del entorno cuando tiene sentido."""
 
 from __future__ import annotations
 
@@ -6,16 +6,16 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-# Study area: Azcapotzalco (INEGI keys: state 09, municipality 002)
+# Área de estudio: Azcapotzalco (claves INEGI: entidad 09, municipio 002)
 STATE = "09"
 MUN = "002"
 CVEGEO_MUN = STATE + MUN
 ALCALDIA_NAME = "Azcapotzalco"
 
-# Analysis grid: H3 resolution 9 (~0.1 km2 per cell)
+# Cuadrícula de análisis: H3 resolución 9 (~0.1 km2 por celda)
 H3_RES = int(os.getenv("H3_RES", "9"))
 
-# CRSs: WGS84 for storage and the web, UTM 14N for anything measured in metres
+# CRS: WGS84 para guardar y para la web; UTM 14N para todo lo que se mide en metros
 CRS_WGS84 = "EPSG:4326"
 CRS_METRIC = "EPSG:32614"
 
@@ -31,7 +31,7 @@ DOWNLOAD_CONCURRENCY = int(os.getenv("DOWNLOAD_CONCURRENCY", "4"))
 
 @dataclass(frozen=True)
 class Source:
-    """A downloadable file. `page` is where to get it by hand if the direct URL breaks."""
+    """Un archivo descargable. `page` es dónde bajarlo a mano si falla la URL directa."""
 
     layer: str
     url: str
