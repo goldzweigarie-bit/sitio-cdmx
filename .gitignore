@@ -1,0 +1,20 @@
+# Data never goes in git: it is re-downloadable and large
+data/
+snapshots/
+bench/traces/*.json
+
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv/
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/

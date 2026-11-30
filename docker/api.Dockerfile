@@ -1,0 +1,16 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /srv
+
+RUN pip install "fastapi>=0.115" "uvicorn[standard]>=0.32" "gunicorn>=23" \
+    "psycopg[binary]>=3.2" "psycopg-pool>=3.2"
+
+COPY api/ ./
+
+# Prefork: gunicorn starts WEB_CONCURRENCY worker processes. Shared state lives in
+# PostGIS, never in process memory, so every worker sees the same data.
+CMD ["sh", "-c", "gunicorn main:app -k uvicorn.workers.UvicornWorker -w ${WEB_CONCURRENCY:-2} -b 0.0.0.0:8000 --access-logfile -"]
