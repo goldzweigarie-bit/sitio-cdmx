@@ -39,40 +39,50 @@ def per_object(geoms) -> tuple[list[float], list[float], list[float]]:
 
 
 def ring_area_perimeter(coords: list[tuple[float, float]]) -> tuple[float, float]:
-    """Área (con signo) y perímetro de un anillo cerrado, en Python puro."""
+    """Área (con signo) y perímetro de un anillo cerrado, en Python puro.
+
+    Las coordenadas UTM son grandes (~10^6 m): se restan las del primer vértice antes
+    de multiplicar, para no perder precisión en la fórmula de Gauss.
+    """
+    x_ref, y_ref = coords[0]
     area2 = 0.0
     perim = 0.0
     for (x0, y0), (x1, y1) in zip(coords, coords[1:], strict=False):
+        x0, y0, x1, y1 = x0 - x_ref, y0 - y_ref, x1 - x_ref, y1 - y_ref
         area2 += x0 * y1 - x1 * y0
         perim += math.hypot(x1 - x0, y1 - y0)
     return area2 / 2, perim
 
 
-def pure_python(rings: list[list[list[tuple[float, float]]]]) -> list[tuple[float, float, float]]:
-    """rings: por polígono, [exterior, hueco1, ...] como listas de coordenadas.
+Rings = list[list[list[tuple[float, float]]]]  # partes -> [exterior, hueco1, ...] -> coords
 
-    -> por polígono (área, perímetro, compacidad). Los huecos restan área y suman perímetro.
+
+def pure_python(geoms: list[Rings]) -> list[tuple[float, float, float]]:
+    """Por geometría (lista de partes, cada una [exterior, huecos...]):
+    -> (área, perímetro, compacidad). Los huecos restan área y suman perímetro.
     """
     out = []
-    for poly in rings:
+    for parts in geoms:
         area = 0.0
         perim = 0.0
-        for i, ring in enumerate(poly):
-            a, p = ring_area_perimeter(ring)
-            area += abs(a) if i == 0 else -abs(a)
-            perim += p
+        for rings in parts:
+            for i, ring in enumerate(rings):
+                a, p = ring_area_perimeter(ring)
+                area += abs(a) if i == 0 else -abs(a)
+                perim += p
         out.append((area, perim, 4 * math.pi * area / perim**2 if perim > 0 else 0.0))
     return out
 
 
-def to_rings(geoms) -> list[list[list[tuple[float, float]]]]:
-    """Polígonos de shapely -> listas de coordenadas (para pure_python y para procesos).
+def to_rings(geoms) -> list[Rings]:
+    """Polígonos y multipolígonos de shapely -> listas de coordenadas.
 
-    Un MultiPolygon se reduce a su parte más grande: las huellas casi nunca tienen varias.
+    Python puro y los procesos trabajan con listas, no con objetos de shapely.
     """
     out = []
     for g in geoms:
-        if g.geom_type == "MultiPolygon":
-            g = max(g.geoms, key=lambda p: p.area)
-        out.append([list(g.exterior.coords), *[list(r.coords) for r in g.interiors]])
+        polys = list(g.geoms) if g.geom_type == "MultiPolygon" else [g]
+        out.append(
+            [[list(p.exterior.coords), *[list(r.coords) for r in p.interiors]] for p in polys]
+        )
     return out

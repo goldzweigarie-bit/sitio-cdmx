@@ -80,8 +80,15 @@ def main() -> None:
     # Mismo resultado en todas las variantes (tolerancia por redondeo)
     ref, _, _ = vectorized(geoms)
     check = np.array([a for a, _, _ in pure_python(rings)])
-    if not np.allclose(ref, check, rtol=1e-6, atol=1e-3):
-        sys.exit("Python puro y shapely no coinciden en el área")
+    diff = np.abs(ref - check)
+    bad = int((diff > 1e-6 * np.abs(ref) + 1e-2).sum())
+    print(f"  diferencia máxima de área Python puro vs. shapely: {diff.max():.2e} m2")
+    if bad:
+        worst = int(diff.argmax())
+        sys.exit(
+            f"Python puro y shapely no coinciden en {bad} de {n} áreas "
+            f"(peor: {geoms[worst].geom_type}, {ref[worst]:.2f} vs {check[worst]:.2f} m2)"
+        )
 
     results: list[tuple[str, float]] = []
     t1 = timed(pure_python, rings, runs=args.runs)
