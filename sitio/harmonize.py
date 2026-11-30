@@ -64,3 +64,27 @@ def area_weighted(
     merged = pieces[[source, target, share]].merge(values[[source, *cols]], on=source, how="inner")
     merged[cols] = merged[cols].mul(merged[share], axis=0)
     return merged.groupby(target, as_index=False)[cols].sum()
+
+
+def weighted_mean(
+    pieces: pd.DataFrame,
+    values: pd.DataFrame,
+    source: str,
+    target: str,
+    cols: list[str],
+    weight: str = "weight",
+) -> pd.DataFrame:
+    """Promedio de valores (no conteos) de las unidades de origen en cada celda.
+
+    pieces: una fila por traslape (origen, destino) con `weight` = área traslapada.
+    Los valores faltantes no cuentan: cada columna se pondera solo con los pesos
+    de los orígenes que sí tienen valor.
+    """
+    m = pieces[[source, target, weight]].merge(values[[source, *cols]], on=source, how="inner")
+    out = {}
+    for col in cols:
+        w = m[weight].where(m[col].notna(), 0.0)
+        num = (m[col].fillna(0.0) * w).groupby(m[target]).sum()
+        den = w.groupby(m[target]).sum()
+        out[col] = num / den.where(den > 0)
+    return pd.DataFrame(out).reset_index().rename(columns={"index": target})
