@@ -39,3 +39,20 @@ def test_area_weighted_conserves_totals():
     out = area_weighted(pieces, values, source="mza", target="cell", cols=["pop"])
     assert out.set_index("cell")["pop"].to_dict() == {"h1": 25.0, "h2": 115.0}
     assert out["pop"].sum() == pytest.approx(values["pop"].sum())
+
+
+def test_weighted_mean_by_overlap_area():
+    from sitio.harmonize import weighted_mean
+
+    values = pd.DataFrame({"ageb": ["a", "b", "c"], "risk": [1.0, 0.0, None]})
+    pieces = pd.DataFrame(
+        {
+            "ageb": ["a", "b", "b", "c"],
+            "cell": ["h1", "h1", "h2", "h2"],
+            "weight": [30.0, 10.0, 50.0, 50.0],
+        }
+    )
+    out = weighted_mean(pieces, values, source="ageb", target="cell", cols=["risk"])
+    got = out.set_index("cell")["risk"].to_dict()
+    assert got["h1"] == pytest.approx(0.75)  # (1*30 + 0*10) / 40
+    assert got["h2"] == 0.0  # c no tiene valor: no cuenta
