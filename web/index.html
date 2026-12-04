@@ -9,42 +9,102 @@
   <style>
     html, body, #map { margin: 0; height: 100%; font: 14px/1.4 system-ui, sans-serif; }
     #panel {
-      position: absolute; top: 12px; left: 12px; z-index: 1; width: 260px;
+      position: absolute; top: 12px; left: 12px; z-index: 1; width: 290px;
+      max-height: calc(100% - 48px); overflow-y: auto;
       background: #fff; border-radius: 8px; padding: 12px 14px;
       box-shadow: 0 1px 4px rgba(0,0,0,.2);
     }
     #panel h1 { font-size: 15px; margin: 0 0 8px; }
+    #panel h2 { font-size: 13px; margin: 14px 0 4px; border-top: 1px solid #eee; padding-top: 10px; }
     #panel label { display: block; margin: 8px 0 2px; color: #555; font-size: 12px; }
     #panel select { width: 100%; }
+    .tabs { display: flex; gap: 4px; margin-bottom: 6px; }
+    .tabs button { flex: 1; padding: 5px; border: 1px solid #ccc; background: #f7f7f7;
+                   border-radius: 6px; cursor: pointer; font-size: 12px; }
+    .tabs button.on { background: #045a8d; color: #fff; border-color: #045a8d; }
+    .slider { display: grid; grid-template-columns: 1fr 34px; align-items: center;
+              font-size: 12px; color: #444; margin: 4px 0; }
+    .slider input { grid-column: 1 / 3; width: 100%; margin: 0; }
+    .slider output { text-align: right; color: #045a8d; font-variant-numeric: tabular-nums; }
     #legend { margin-top: 10px; font-size: 12px; }
     #legend div { display: flex; align-items: center; gap: 6px; }
     #legend span { width: 14px; height: 14px; display: inline-block; }
     #status { margin-top: 8px; color: #a33; font-size: 12px; }
+    #site { font-size: 12px; margin-top: 6px; }
+    #site table { width: 100%; border-collapse: collapse; }
+    #site td { padding: 2px 0; }
+    #site td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+    .hint { font-size: 12px; color: #666; margin: 4px 0; }
+    button.reset { margin-top: 6px; font-size: 12px; cursor: pointer; }
   </style>
 </head>
 <body>
 <div id="map"></div>
 <div id="panel">
   <h1>Azcapotzalco · H3 res 9</h1>
-  <label for="layer">Capa</label>
-  <select id="layer"></select>
-  <label for="field">Campo</label>
-  <select id="field"></select>
+  <div class="tabs">
+    <button id="tab-score" class="on">Calificación</button>
+    <button id="tab-layers">Capas</button>
+  </div>
+
+  <div id="view-score">
+    <label for="profile">Perfil</label>
+    <select id="profile">
+      <option value="retail">Comercial (hueco de mercado)</option>
+      <option value="industrial">Industrial ligero / logística</option>
+    </select>
+    <label for="metric">Mostrar</label>
+    <select id="metric">
+      <option value="score">Calificación con riesgo</option>
+      <option value="base">Calificación sin riesgo</option>
+    </select>
+    <h2>Pesos</h2>
+    <p class="hint">Se reescalan para sumar 1.</p>
+    <div id="sliders"></div>
+    <button class="reset" id="reset">Restablecer pesos del perfil</button>
+  </div>
+
+  <div id="view-layers" hidden>
+    <label for="layer">Capa</label>
+    <select id="layer"></select>
+    <label for="field">Campo</label>
+    <select id="field"></select>
+  </div>
+
   <div id="legend"></div>
+
+  <h2>Soltar un sitio</h2>
+  <p class="hint">Haz clic en el mapa para ver su área de influencia.</p>
+  <label for="mode">Modo</label>
+  <select id="mode">
+    <option value="walk">A pie</option>
+    <option value="drive">En auto</option>
+  </select>
+  <div class="slider">
+    <span>Minutos</span><output id="minutes-out">15</output>
+    <input id="minutes" type="range" min="5" max="30" step="5" value="15">
+  </div>
+  <div id="site"></div>
   <div id="status"></div>
 </div>
 <script>
 const COLORS = ["#f1eef6", "#bdc9e1", "#74a9cf", "#2b8cbe", "#045a8d"];
 const $ = (id) => document.getElementById(id);
+const fmt = (x, d = 1) => Number(x ?? 0).toLocaleString("es-MX", { maximumFractionDigits: d });
 let layers = {};
 let data = null;
+let field = "score";
+let meta = null;
+let timer = null;
 
 const map = new maplibregl.Map({
   container: "map",
   style: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
   center: [-99.185, 19.487],
   zoom: 12.3,
-  attributionControl: { customAttribution: "Datos: INEGI, © colaboradores de OpenStreetMap" },
+  attributionControl: {
+    customAttribution: "Datos: INEGI, SGIRPC, Overture Maps, © colaboradores de OpenStreetMap y Mapillary",
+  },
 });
 map.addControl(new maplibregl.NavigationControl(), "top-right");
 
@@ -55,40 +115,125 @@ function quantileBreaks(values, n) {
 }
 
 function paint() {
-  const field = $("field").value;
   if (!data || !field) return;
   const values = data.features.map((f) => f.properties[field]);
   const breaks = [...new Set(quantileBreaks(values, COLORS.length))];
   const step = ["step", ["coalesce", ["get", field], 0], COLORS[0]];
   breaks.forEach((b, i) => step.push(b, COLORS[i + 1]));
   map.setPaintProperty("hexes-fill", "fill-color", breaks.length ? step : COLORS[0]);
-
-  const fmt = (x) => x.toLocaleString("es-MX", { maximumFractionDigits: 1 });
-  const edges = [Math.min(...values.filter(Number.isFinite)), ...breaks];
+  const finite = values.filter(Number.isFinite);
+  const edges = [finite.length ? Math.min(...finite) : 0, ...breaks];
   $("legend").innerHTML = edges
     .map((lo, i) => `<div><span style="background:${COLORS[i]}"></span>≥ ${fmt(lo)}</div>`)
     .join("");
 }
 
-async function loadLayer() {
-  const layer = $("layer").value;
-  $("field").innerHTML = layers[layer]
-    .map((f) => `<option>${f}</option>`).join("");
-  $("status").textContent = "Cargando…";
-  const res = await fetch(`/api/hexes?layer=${encodeURIComponent(layer)}`);
-  if (!res.ok) { $("status").textContent = `Error de la API ${res.status}`; return; }
-  data = await res.json();
-  $("status").textContent = "";
+async function getJSON(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Error de la API ${res.status}: ${await res.text()}`);
+  return res.json();
+}
+
+/* ---- Calificación con pesos propios ---- */
+function buildSliders() {
+  const profile = $("profile").value;
+  $("sliders").innerHTML = meta.features.map((k) => `
+    <div class="slider">
+      <span>${meta.labels[k]}</span><output id="out-${k}"></output>
+      <input id="w-${k}" type="range" min="0" max="1" step="0.05"
+             value="${meta.defaults[profile][k]}">
+    </div>`).join("");
+  meta.features.forEach((k) => { $(`w-${k}`).oninput = () => { showWeights(); schedule(); }; });
+  showWeights();
+}
+
+function showWeights() {
+  const raw = meta.features.map((k) => Number($(`w-${k}`).value));
+  const total = raw.reduce((a, b) => a + b, 0) || 1;
+  meta.features.forEach((k, i) => { $(`out-${k}`).textContent = fmt(raw[i] / total, 2); });
+}
+
+function schedule() {  // espera a que el usuario suelte el deslizador
+  clearTimeout(timer);
+  timer = setTimeout(loadScore, 250);
+}
+
+async function loadScore() {
+  const params = new URLSearchParams({ profile: $("profile").value });
+  meta.features.forEach((k) => params.set(k, $(`w-${k}`).value));
+  $("status").textContent = "Calculando…";
+  try {
+    data = await getJSON(`/api/score?${params}`);
+    $("status").textContent = "";
+  } catch (e) { $("status").textContent = e.message; return; }
+  field = $("metric").value;
   map.getSource("hexes").setData(data);
   paint();
 }
 
+/* ---- Capas ---- */
+async function loadLayer() {
+  const layer = $("layer").value;
+  $("field").innerHTML = layers[layer].map((f) => `<option>${f}</option>`).join("");
+  $("status").textContent = "Cargando…";
+  try {
+    data = await getJSON(`/api/hexes?layer=${encodeURIComponent(layer)}`);
+    $("status").textContent = "";
+  } catch (e) { $("status").textContent = e.message; return; }
+  field = $("field").value;
+  map.getSource("hexes").setData(data);
+  paint();
+}
+
+function showTab(tab) {
+  $("view-score").hidden = tab !== "score";
+  $("view-layers").hidden = tab !== "layers";
+  $("tab-score").classList.toggle("on", tab === "score");
+  $("tab-layers").classList.toggle("on", tab === "layers");
+  tab === "score" ? loadScore() : loadLayer();
+}
+
+/* ---- Soltar un sitio ---- */
+async function dropSite(lngLat) {
+  const params = new URLSearchParams({
+    lat: lngLat.lat.toFixed(6), lng: lngLat.lng.toFixed(6),
+    minutes: $("minutes").value, mode: $("mode").value,
+  });
+  $("site").textContent = "Calculando área de influencia…";
+  let f;
+  try { f = await getJSON(`/api/catchment?${params}`); }
+  catch (e) { $("site").textContent = e.message; return; }
+  map.getSource("catchment").setData(f);
+  map.getSource("pin").setData({ type: "Point", coordinates: [lngLat.lng, lngLat.lat] });
+  const p = f.properties;
+  const modo = p.mode === "walk" ? "a pie" : "en auto";
+  $("site").innerHTML = `
+    <b>${fmt(p.minutes, 0)} min ${modo}</b>
+    <table>
+      <tr><td>Celdas H3</td><td>${fmt(p.cells, 0)}</td></tr>
+      <tr><td>Población</td><td>${fmt(p.population, 0)}</td></tr>
+      <tr><td>Establecimientos (DENUE)</td><td>${fmt(p.establishments, 0)}</td></tr>
+      <tr><td>Calificación comercial media</td><td>${fmt(p.retail_score)}</td></tr>
+      <tr><td>Calificación industrial media</td><td>${fmt(p.industrial_score)}</td></tr>
+    </table>`;
+}
+
 map.on("load", async () => {
-  map.addSource("hexes", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  const empty = { type: "FeatureCollection", features: [] };
+  map.addSource("hexes", { type: "geojson", data: empty });
   map.addLayer({ id: "hexes-fill", type: "fill", source: "hexes",
                  paint: { "fill-color": COLORS[0], "fill-opacity": 0.75 } });
   map.addLayer({ id: "hexes-line", type: "line", source: "hexes",
                  paint: { "line-color": "#fff", "line-width": 0.4 } });
+  map.addSource("catchment", { type: "geojson", data: empty });
+  map.addLayer({ id: "catchment-fill", type: "fill", source: "catchment",
+                 paint: { "fill-color": "#e6550d", "fill-opacity": 0.12 } });
+  map.addLayer({ id: "catchment-line", type: "line", source: "catchment",
+                 paint: { "line-color": "#e6550d", "line-width": 2 } });
+  map.addSource("pin", { type: "geojson", data: empty });
+  map.addLayer({ id: "pin", type: "circle", source: "pin",
+                 paint: { "circle-radius": 6, "circle-color": "#e6550d",
+                          "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
 
   try {
     const b = await fetch("/api/boundary");
@@ -97,27 +242,33 @@ map.on("load", async () => {
       map.addLayer({ id: "boundary", type: "line", source: "boundary",
                      paint: { "line-color": "#222", "line-width": 1.5 } });
     }
-    layers = await (await fetch("/api/layers")).json();
+    [layers, meta] = await Promise.all([getJSON("/api/layers"), getJSON("/api/weights")]);
   } catch (e) {
     $("status").textContent = "No se alcanza la API. ¿Está corriendo `make up`?";
     return;
   }
-  const names = Object.keys(layers);
-  if (!names.length) {
-    $("status").textContent = "Aún no hay capas. Corre `make layer LAYER=census`.";
-    return;
-  }
-  $("layer").innerHTML = names.map((n) => `<option>${n}</option>`).join("");
+  $("layer").innerHTML = Object.keys(layers).map((n) => `<option>${n}</option>`).join("");
   $("layer").onchange = loadLayer;
-  $("field").onchange = paint;
-  loadLayer();
+  $("field").onchange = () => { field = $("field").value; paint(); };
+  $("profile").onchange = () => { buildSliders(); loadScore(); };
+  $("metric").onchange = () => { field = $("metric").value; paint(); };
+  $("reset").onclick = () => { buildSliders(); loadScore(); };
+  $("tab-score").onclick = () => showTab("score");
+  $("tab-layers").onclick = () => showTab("layers");
+  $("minutes").oninput = () => { $("minutes-out").textContent = $("minutes").value; };
+  buildSliders();
+  if (layers.score) { loadScore(); } else { showTab("layers"); }
 });
 
-map.on("click", "hexes-fill", (e) => {
-  const p = e.features[0].properties;
-  const rows = Object.entries(p)
-    .map(([k, v]) => `<tr><td>${k}</td><td style="text-align:right">${v}</td></tr>`).join("");
-  new maplibregl.Popup().setLngLat(e.lngLat).setHTML(`<table>${rows}</table>`).addTo(map);
+map.on("click", (e) => {
+  const hit = map.queryRenderedFeatures(e.point, { layers: ["hexes-fill"] })[0];
+  if (hit && e.originalEvent.shiftKey) {  // Mayús + clic: ver los valores de la celda
+    const rows = Object.entries(hit.properties)
+      .map(([k, v]) => `<tr><td>${k}</td><td style="text-align:right">${v}</td></tr>`).join("");
+    new maplibregl.Popup().setLngLat(e.lngLat).setHTML(`<table>${rows}</table>`).addTo(map);
+    return;
+  }
+  dropSite(e.lngLat);
 });
 </script>
 </body>

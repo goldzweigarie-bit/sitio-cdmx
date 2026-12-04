@@ -4,13 +4,21 @@ GET /health           la base responde
 GET /layers           tablas de capas y sus campos numéricos
 GET /hexes?layer=...  cuadrícula H3 unida con una capa, en GeoJSON
 GET /boundary         contorno de Azcapotzalco, en GeoJSON
+GET /weights          variables y pesos por omisión de cada perfil
+GET /score            calificación recalculada con pesos propios, en GeoJSON
+GET /catchment        área de influencia a pie o en auto desde un punto, con resumen
 """
 
 from __future__ import annotations
 
+import json
 import os
+import threading
 from contextlib import asynccontextmanager
+from typing import Literal
 
+import routing
+import weights as W
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import Response
 from psycopg import sql
@@ -105,3 +113,130 @@ def boundary() -> Response:
     if row is None:
         raise HTTPException(404, "corre primero la capa boundaries")
     return _geojson(row[0])
+
+
+@app.get("/weights")
+def get_weights() -> dict:
+    return {"features": W.FEATURES, "labels": W.LABELS, "defaults": W.DEFAULTS}
+
+
+@app.get("/score")
+def score_with_weights(
+    profile: Literal["retail", "industrial"] = "retail",
+    pop_walk: float | None = None,
+    workforce_drive: float | None = None,
+    dist_primary_m: float | None = None,
+    competition: float | None = None,
+    street_activity: float | None = None,
+    large_share: float | None = None,
+    coverage: float | None = None,
+) -> Response:
+    """Pesos que falten toman el valor por omisión del perfil; luego se reescalan a suma 1."""
+    given = {
+        "pop_walk": pop_walk, "workforce_drive": workforce_drive,
+        "dist_primary_m": dist_primary_m, "competition": competition,
+        "street_activity": street_activity, "large_share": large_share, "coverage": coverage,
+    }  # fmt: skip
+    raw = {k: (v if v is not None else W.DEFAULTS[profile][k]) for k, v in given.items()}
+    try:
+        w = W.normalize(raw)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+    terms = sql.SQL(" + ").join(
+        sql.SQL("%s * coalesce(s.{}, 0.5)").format(sql.Identifier(f"z_{k}")) for k in W.FEATURES
+    )
+    q = sql.SQL("""
+        WITH scored AS (
+          SELECT g.h3_index, g.geometry, s.risk, 100 * ({terms}) AS base
+          FROM h3_grid g JOIN layer_score s USING (h3_index)
+        )
+        SELECT json_build_object(
+          'type', 'FeatureCollection',
+          'weights', %s::json,
+          'features', coalesce(json_agg(json_build_object(
+            'type', 'Feature', 'id', h3_index,
+            'geometry', ST_AsGeoJSON(geometry, 6)::json,
+            'properties', json_build_object(
+              'h3_index', h3_index,
+              'score', round((base * (1 - coalesce(risk, 0)))::numeric, 1),
+              'base', round(base::numeric, 1),
+              'risk', risk)
+          )), '[]'::json)
+        )::text
+        FROM scored
+    """).format(terms=terms)
+    params = [w[k] for k in W.FEATURES] + [json.dumps(w)]
+    with pool.connection() as conn:
+        (body,) = conn.execute(q, params).fetchone()
+    return _geojson(body)
+
+
+# La red vial se carga una vez por proceso y la primera petición la construye. Varias
+# peticiones pueden llegar a la vez en hilos distintos del mismo proceso: el candado
+# protege solo la construcción (la región crítica), no cada búsqueda.
+_net: routing.Network | None = None
+_net_lock = threading.Lock()
+
+
+def network() -> routing.Network:
+    global _net
+    if _net is None:
+        with _net_lock:
+            if _net is None:  # otro hilo pudo construirla mientras esperábamos
+                q = """
+                    SELECT u, v, length, highway,
+                           ST_X(ST_StartPoint(geometry)), ST_Y(ST_StartPoint(geometry)),
+                           ST_X(ST_EndPoint(geometry)), ST_Y(ST_EndPoint(geometry))
+                    FROM roads_edges
+                """
+                with pool.connection() as conn:
+                    _net = routing.Network.from_rows(conn.execute(q).fetchall())
+    return _net
+
+
+@app.get("/catchment")
+def catchment(
+    lat: float = Query(..., ge=19.40, le=19.56),
+    lng: float = Query(..., ge=-99.26, le=-99.10),
+    minutes: float = Query(15, gt=0, le=30),
+    mode: Literal["walk", "drive"] = "walk",
+) -> Response:
+    """Polígono alcanzable desde (lat, lng) en `minutes`, con población, comercios y
+    calificación media de las celdas que toca."""
+    net = network()
+    start = net.nearest_node(lng, lat)
+    times = routing.reachable(net, start, minutes * 60, mode)
+    if len(times) < 3:
+        raise HTTPException(422, "el punto está fuera de la red vial")
+    xs = [net.coords[n][0] for n in times]
+    ys = [net.coords[n][1] for n in times]
+    q = """
+        WITH pts AS (
+          SELECT ST_SetSRID(ST_MakePoint(x, y), 4326) AS g
+          FROM unnest(%s::float8[], %s::float8[]) AS t(x, y)
+        ),
+        hull AS (SELECT ST_ConcaveHull(ST_Collect(g), 0.3) AS g FROM pts),
+        cells AS (
+          SELECT h.h3_index FROM h3_grid h, hull WHERE ST_Intersects(h.geometry, hull.g)
+        )
+        SELECT json_build_object(
+          'type', 'Feature',
+          'geometry', ST_AsGeoJSON((SELECT g FROM hull), 6)::json,
+          'properties', json_build_object(
+            'mode', %s::text, 'minutes', %s::float8, 'nodes', %s::int,
+            'cells', (SELECT count(*) FROM cells),
+            'population', (SELECT round(coalesce(sum(c.pobtot), 0)) FROM layer_census c
+                           JOIN cells USING (h3_index)),
+            'establishments', (SELECT coalesce(sum(d.est_total), 0) FROM layer_denue d
+                               JOIN cells USING (h3_index)),
+            'retail_score', (SELECT round(avg(s.retail_score)::numeric, 1) FROM layer_score s
+                             JOIN cells USING (h3_index)),
+            'industrial_score', (SELECT round(avg(s.industrial_score)::numeric, 1)
+                                 FROM layer_score s JOIN cells USING (h3_index)),
+            'h3_cells', (SELECT json_agg(h3_index) FROM cells))
+        )::text
+    """
+    with pool.connection() as conn:
+        (body,) = conn.execute(q, (xs, ys, mode, minutes, len(times))).fetchone()
+    return _geojson(body)
