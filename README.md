@@ -5,7 +5,7 @@ datos abiertos se armonizan en una sola cuadrícula H3 (resolución 9, ~0.1 km²
 celda) en PostGIS, se califican para uso comercial e industrial ligero y se
 muestran en un mapa interactivo.
 
-Estado: semana 2. Capas listas: límites + cuadrícula, censo, vialidades, DENUE, edificios y peligros, y una primera calificación comercial e industrial.
+Estado: semana 4. Capas listas: límites + cuadrícula, censo, vialidades, DENUE, edificios, peligros e imágenes de calle de Mapillary segmentadas con SegFormer; calificación comercial e industrial; API con pesos ajustables y áreas de influencia; benchmarks de ingesta, morfología, segmentación y carga sobre la API.
 
 ## Inicio rápido
 
@@ -31,6 +31,14 @@ make layer LAYER=streetview   # imágenes de calle de Mapillary (requiere MAPILL
 make layer LAYER=score        # calificación: combina las capas anteriores
 ```
 
+Las imágenes de calle se segmentan aparte, porque es la etapa más pesada (unos 6 min
+para ~2,900 imágenes con 8 procesos). Se corre después de `make layer LAYER=streetview`:
+
+```bash
+docker compose run --rm worker python -m sitio.segment --workers 8   # --force para rehacer todo
+make process LAYER=streetview && make process LAYER=score
+```
+
 Si el INEGI mueve un archivo, el comando imprime la página de donde bajarlo y la
 ruta donde guardarlo; después `make process LAYER=<nombre>` sigue desde ahí. También
 se puede cambiar la URL directa en `.env` (`SOURCE_URL_CENSUS=...`).
@@ -54,6 +62,24 @@ db/init/          SQL que corre al crear la base
 bench/            scripts de benchmark, trazas y resultados
 tests/            pytest
 ```
+
+## Benchmarks
+
+Cada etapa pesada tiene su script en `bench/`. Escriben una tabla en `bench/results/`
+y una figura en `bench/figures/`, con la mediana de 3 corridas. Conviene correrlos sin
+otra carga en la máquina: dos benchmarks a la vez se roban CPU y falsean el speedup.
+
+```bash
+make bench STAGE=ingest       # DENUE: secuencial vs. hilos vs. asyncio, con trazas de Gantt
+make bench STAGE=morphology   # edificios: Python puro vs. shapely vectorizado vs. pool de procesos
+make bench STAGE=segment      # SegFormer: procesos vs. hilos vs. intra-op, N = 1..16 (~12 min)
+make bench-api                # API: K = 1, 2, 4, 8 procesos de gunicorn; API_KS="1 2 4" para cambiarlo
+```
+
+`make bench STAGE=segment` necesita imágenes descargadas (`make layer LAYER=streetview`).
+`make bench-api` reinicia la API con cada K y al final la deja con su valor por omisión.
+Cada tabla anota cuántas CPU lógicas tenía la máquina; compara speedups solo entre
+corridas en la misma máquina.
 
 ## Flujo de trabajo
 
