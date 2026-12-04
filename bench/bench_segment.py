@@ -77,7 +77,7 @@ def main() -> None:
     if not paths:
         sys.exit("No hay imágenes: corre primero `make ingest LAYER=streetview`.")
     cpus = os.cpu_count() or 1
-    ns = [n for n in (1, 2, 4, 8) if n <= cpus]
+    ns = [n for n in (1, 2, 4, 8, 16) if n <= cpus]
     segment.init_worker(1)  # descarga el modelo antes de medir
     segment.segment_file(paths[0])
     print(f"{len(paths)} imágenes, {cpus} CPU lógicas, mediana de {args.runs} corridas")

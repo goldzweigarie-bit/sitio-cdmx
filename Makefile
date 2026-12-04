@@ -2,8 +2,9 @@ COMPOSE := docker compose
 RUN     := $(COMPOSE) run --rm worker
 LAYER   ?= all
 STAGE   ?= ingest
+API_KS  ?= 1 2 4 8
 
-.PHONY: help build up down logs ingest process layer all test lint bench psql snapshot
+.PHONY: help build up down logs ingest process layer all test lint bench bench-api psql snapshot
 
 help:  ## Lista los comandos
 	@grep -E '^[a-z-]+:.*##' Makefile | sed 's/:.*##/ -/'
@@ -39,6 +40,15 @@ lint:  ## Revisa el código con ruff
 
 bench:  ## Paso 7: benchmark, p. ej. make bench STAGE=ingest
 	$(RUN) python bench/bench_$(STAGE).py
+
+bench-api:  ## Paso 8: carga sobre la API con K procesos, p. ej. make bench-api API_KS="1 2 4"
+	rm -f bench/results/api.jsonl
+	for k in $(API_KS); do \
+	  WEB_CONCURRENCY=$$k $(COMPOSE) up -d --force-recreate api || exit 1; \
+	  $(RUN) python bench/bench_api.py run --k $$k || exit 1; \
+	done
+	$(RUN) python bench/bench_api.py report
+	$(COMPOSE) up -d --force-recreate api
 
 psql:  ## Abre una consola psql
 	$(COMPOSE) exec db psql -U $${POSTGRES_USER:-sitio} $${POSTGRES_DB:-sitio}
