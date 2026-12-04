@@ -187,7 +187,7 @@ async def afetch(force: bool = False):
                 "tiles": len(tiles),
                 "images_in_grid": len(pts),
                 "sampled": len(sample),
-                "failed_downloads": ok.count(False),
+                "failed_downloads": int((~ok).sum()),
                 "megabytes": round(mb, 1),
                 "per_cell": PER_CELL,
                 "max_images": MAX_IMAGES,
@@ -199,7 +199,7 @@ async def afetch(force: bool = False):
     )
     return (
         f"{len(tiles)} teselas, {len(pts)} imágenes en la cuadrícula, "
-        f"{len(sample)} descargadas ({mb:.0f} MB, {ok.count(False)} fallidas)"
+        f"{len(sample)} descargadas ({mb:.0f} MB, {int((~ok).sum())} fallidas)"
     ), events
 
 
