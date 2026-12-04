@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /srv
 
 RUN pip install --default-timeout=120 --retries 10 "fastapi>=0.115" "uvicorn[standard]>=0.32" "gunicorn>=23" \
-    "psycopg[binary]>=3.2" "psycopg-pool>=3.2"
+    "psycopg[binary]>=3.2" "psycopg-pool>=3.2" "h3>=4.1"
 
 COPY api/ ./
 
