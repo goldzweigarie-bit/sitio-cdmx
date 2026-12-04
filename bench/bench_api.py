@@ -4,14 +4,16 @@ Dos endpoints con perfiles distintos:
 
   score       una consulta SQL grande; el trabajo lo hace PostGIS, el proceso de la
               API casi solo espera E/S
-  catchment   Dijkstra en Python puro; ocupa CPU dentro del proceso de la API. Los
-              endpoints síncronos de FastAPI corren en un pool de hilos, pero el GIL
-              deja avanzar a uno solo a la vez: dentro de un proceso no hay paralelismo,
-              entre procesos sí
+  catchment   Dijkstra en Python puro sobre la red en auto (10-15 min alcanzan casi toda
+              la red); ocupa CPU dentro del proceso de la API. Los endpoints síncronos
+              de FastAPI corren en un pool de hilos, pero el GIL deja avanzar a uno solo
+              a la vez: dentro de un proceso no hay paralelismo, entre procesos sí
 
-El cliente es un solo proceso con asyncio y un semáforo que limita las peticiones en
-vuelo (--concurrency). Para cada K se mide throughput (peticiones/s) y latencia
-p50/p95; S(K) = X(K)/X(1) y E(K) = S(K)/K sobre el throughput.
+El cliente también es paralelo: --procs procesos, cada uno con asyncio y un semáforo
+que limita sus peticiones en vuelo. Con un solo proceso cliente, la primera versión
+no pasaba de ~300 peticiones/s con ninguna K: medía al cliente, no a la API.
+Para cada K se mide throughput (peticiones/s) y latencia p50/p95 en --runs corridas y
+se reporta la mediana; S(K) = X(K)/X(1) y E(K) = S(K)/K sobre el throughput.
 
 Uso: `make bench-api` reinicia la API con cada K y llama a este script:
     python bench/bench_api.py run --k 2      # agrega una fila a results/api.jsonl
@@ -27,6 +29,7 @@ import random
 import statistics
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -52,7 +55,7 @@ def catchment_params(rng: random.Random) -> dict:
         "lat": round(rng.uniform(*LAT), 5),
         "lng": round(rng.uniform(*LNG), 5),
         "minutes": rng.choice([10, 15]),
-        "mode": "walk",
+        "mode": "drive",
     }
 
 
@@ -76,9 +79,7 @@ async def wait_ready(client: httpx.AsyncClient, timeout: float = 90) -> None:
     raise SystemExit("la API no respondió a tiempo")
 
 
-async def load(client, path, make_params, n, concurrency, seed) -> dict:
-    rng = random.Random(seed)
-    params = [make_params(rng) for _ in range(n)]
+async def load(client, path, params, concurrency) -> tuple[list[float], int]:
     sem = asyncio.Semaphore(concurrency)
     lat: list[float] = []
     errors = 0
@@ -97,9 +98,41 @@ async def load(client, path, make_params, n, concurrency, seed) -> dict:
             else:
                 errors += 1
 
-    t0 = time.perf_counter()
     await asyncio.gather(*(one(p) for p in params))
-    wall = time.perf_counter() - t0
+    return lat, errors
+
+
+def client_proc(url: str, name: str, n: int, concurrency: int, seed: int, start_at: float):
+    """Un proceso cliente con su propio bucle de eventos. Todos esperan a `start_at` para
+    empezar a la vez; así el arranque de los procesos no entra en la medición."""
+    path, make = SCENARIOS[name]
+    rng = random.Random(seed)
+    params = [make(rng) for _ in range(n)]
+
+    async def go():
+        limits = httpx.Limits(max_connections=concurrency)
+        async with httpx.AsyncClient(base_url=url, timeout=120, limits=limits) as client:
+            await asyncio.sleep(max(0.0, start_at - time.time()))
+            lat, errors = await load(client, path, params, concurrency)
+            return lat, errors, time.time()
+
+    return asyncio.run(go())
+
+
+def measure(pool, args, name: str, n: int, rep: int) -> dict:
+    p = args.procs
+    start_at = time.time() + 1.0
+    futs = [
+        pool.submit(
+            client_proc, args.url, name, n // p, max(1, args.concurrency // p),
+            seed=1000 * args.k + 100 * rep + i, start_at=start_at,
+        )
+        for i in range(p)
+    ]  # fmt: skip
+    parts = [f.result() for f in futs]
+    lat = [x for lt, _, _ in parts for x in lt]
+    errors = sum(e for _, e, _ in parts)
+    wall = max(end for _, _, end in parts) - start_at
     return {
         "ok": len(lat),
         "errors": errors,
@@ -110,22 +143,34 @@ async def load(client, path, make_params, n, concurrency, seed) -> dict:
     }
 
 
-async def run(args) -> None:
-    limits = httpx.Limits(max_connections=args.concurrency)
-    async with httpx.AsyncClient(base_url=args.url, timeout=120, limits=limits) as client:
+async def warm_up(args) -> None:
+    async with httpx.AsyncClient(base_url=args.url, timeout=120) as client:
         await wait_ready(client)
-        # Calentamiento: cada proceso carga su red vial en la primera petición de catchment.
+        # Cada proceso de la API carga su red vial en su primera petición de catchment.
         # Se manda una ráfaga para que les toque a todos antes de medir.
         rng = random.Random(0)
         await asyncio.gather(
             *(client.get("/catchment", params=catchment_params(rng)) for _ in range(4 * args.k)),
             return_exceptions=True,
         )
-        RESULTS.parent.mkdir(exist_ok=True)
-        for name, (path, make) in SCENARIOS.items():
+
+
+def run(args) -> None:
+    asyncio.run(warm_up(args))
+    RESULTS.parent.mkdir(exist_ok=True)
+    with ProcessPoolExecutor(args.procs) as pool:
+        for name in SCENARIOS:
             n = args.requests if name == "score" else args.requests // 2
-            row = {"k": args.k, "endpoint": name, "concurrency": args.concurrency}
-            row |= await load(client, path, make, n, args.concurrency, seed=args.k)
+            reps = [measure(pool, args, name, n, rep) for rep in range(args.runs)]
+            row = sorted(reps, key=lambda r: r["rps"])[len(reps) // 2]  # la corrida mediana
+            meta = {
+                "k": args.k,
+                "endpoint": name,
+                "concurrency": args.concurrency,
+                "client_procs": args.procs,
+                "runs_rps": [round(r["rps"], 1) for r in reps],
+            }
+            row = meta | row
             print(json.dumps(row))
             with RESULTS.open("a") as f:
                 f.write(json.dumps(row) + "\n")
@@ -137,7 +182,7 @@ def report() -> None:
     lines = [
         "# Carga sobre la API",
         "",
-        "Cliente: 1 proceso asyncio + httpx.",
+        "Cliente: varios procesos, cada uno con asyncio + httpx; mediana de 3 corridas.",
         "S(K) = X(K)/X(1) y E(K) = S(K)/K sobre el throughput X.",
         "",
         "| endpoint | K | peticiones/s | p50 ms | p95 ms | errores | S(K) | E(K) |",
@@ -185,11 +230,13 @@ def main() -> None:
     r.add_argument("--k", type=int, required=True, help="procesos con los que arrancó la API")
     r.add_argument("--url", default="http://api:8000")
     r.add_argument("--concurrency", type=int, default=32)
-    r.add_argument("--requests", type=int, default=400)
+    r.add_argument("--requests", type=int, default=1200)
+    r.add_argument("--procs", type=int, default=4, help="procesos cliente")
+    r.add_argument("--runs", type=int, default=3, help="corridas; se reporta la mediana")
     sub.add_parser("report")
     args = ap.parse_args()
     if args.cmd == "run":
-        asyncio.run(run(args))
+        run(args)
     else:
         report()
 
