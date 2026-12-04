@@ -13,8 +13,8 @@ recalcular la calificación con otros pesos.
 
 Aproximaciones de esta versión (se reemplazan en la semana 3):
   * "a pie" y "en auto" son anillos H3, no rutas sobre la red vial
-  * la actividad en calle se aproxima con comercios del DENUE; luego vendrá de
-    la segmentación de imágenes de calle
+  * la actividad en calle combina comercios del DENUE con banqueta + personas en
+    las imágenes de calle, si ya están segmentadas (si no, solo el DENUE)
   * los anillos solo cuentan celdas dentro de la alcaldía (efecto de borde)
 """
 
@@ -79,7 +79,17 @@ def features() -> pd.DataFrame:
     f["workforce_drive"] = ring_sum(census["pob15_64"], K_DRIVE)
     f["dist_primary_m"] = dist_to_primary(grid, edges)
     f["competition"] = ring_sum(big_retail, K_COMPETITION)
-    f["street_activity"] = denue["est_retail"] + denue["est_food_service"]
+    shops = (denue["est_retail"] + denue["est_food_service"]).reindex(idx)
+    f["street_activity"] = shops
+    sv_path = CLEAN_DIR / "streetview" / "streetview_h3.parquet"
+    if sv_path.exists():
+        sv = pd.read_parquet(sv_path).set_index("h3_index")
+        if "pedestrian" in sv.columns and sv["pedestrian"].notna().sum() > 30:
+            # Mitad comercios del DENUE, mitad banqueta + personas en las imágenes de calle
+            ped = sv["pedestrian"].reindex(idx)
+            f["street_activity"] = (
+                shops.rank(pct=True) + ped.rank(pct=True).fillna(ped.rank(pct=True).median())
+            ) / 2
     f["large_share"] = buildings["large_share"]
     f["coverage"] = buildings["coverage"]
     return f.reindex(idx)

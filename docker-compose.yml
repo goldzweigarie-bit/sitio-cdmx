@@ -32,6 +32,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sitio}:${POSTGRES_PASSWORD:-sitio}@db:5432/${POSTGRES_DB:-sitio}
       DATA_DIR: /app/data
+      HF_HOME: /app/data/hf  # pesos del modelo de segmentación, fuera de git
     volumes:
       - ./:/app
     depends_on:

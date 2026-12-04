@@ -5,7 +5,7 @@ ORDER es el orden de construcción: las capas posteriores leen la cuadrícula y 
 límite que produce `boundaries`.
 """
 
-from . import boundaries, buildings, census, denue, hazards, roads, score
+from . import boundaries, buildings, census, denue, hazards, roads, score, streetview
 
 LAYERS = {
     "boundaries": boundaries,
@@ -14,6 +14,7 @@ LAYERS = {
     "denue": denue,
     "buildings": buildings,
     "hazards": hazards,
+    "streetview": streetview,
     "score": score,
 }
 
