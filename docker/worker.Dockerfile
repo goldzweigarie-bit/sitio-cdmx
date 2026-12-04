@@ -11,7 +11,9 @@ WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY sitio/__init__.py sitio/__init__.py
 # Tiempo de espera y reintentos más generosos: PyPI puede ser lento desde casa.
-RUN pip install --default-timeout=120 --retries 10 ".[dev]"
+# torch se instala desde el índice de CPU de PyTorch: mucho más ligero que el de CUDA.
+RUN pip install --default-timeout=120 --retries 10 \
+    --extra-index-url https://download.pytorch.org/whl/cpu ".[dev,seg]"
 
 # El repo se monta en /app en docker-compose: los cambios aplican sin reconstruir.
 COPY . .

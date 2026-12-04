@@ -27,6 +27,7 @@ make layer LAYER=roads
 make layer LAYER=denue        # requiere DENUE_TOKEN en .env
 make layer LAYER=buildings    # huellas de Overture Maps
 make layer LAYER=hazards      # Atlas de Riesgos (sismo, inundación)
+make layer LAYER=streetview   # imágenes de calle de Mapillary (requiere MAPILLARY_TOKEN)
 make layer LAYER=score        # calificación: combina las capas anteriores
 ```
 
@@ -43,9 +44,10 @@ sitio/            paquete del pipeline: python -m sitio {ingest,process,run} <ca
   harmonize.py    relleno de conteos suprimidos y reparto por área (pandas puro)
   h3grid.py       cuadrícula H3 con cobertura completa del borde
   denue_api.py    consultas paginadas al DENUE y clasificación SCIAN
+  mapillary_api.py  teselas de cobertura de Mapillary y muestreo por celda
   morphology.py   área, perímetro y compacidad de huellas (vectorizado y Python puro)
   scoring.py      normalización por percentil, pesos por perfil y penalización por riesgo
-  layers/         un módulo por capa: boundaries, census, roads, denue, buildings, hazards, score
+  layers/         un módulo por capa: boundaries, census, roads, denue, buildings, hazards, streetview, score
 api/              FastAPI, servida por gunicorn con workers prefork
 web/              mapa MapLibre detrás de nginx (que redirige /api)
 db/init/          SQL que corre al crear la base
