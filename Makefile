@@ -4,7 +4,7 @@ LAYER   ?= all
 STAGE   ?= ingest
 API_KS  ?= 1 2 4 8
 
-.PHONY: help build up down logs ingest process layer all test lint bench bench-api psql snapshot
+.PHONY: help build up down logs ingest process layer all test lint bench bench-api psql snapshot static
 
 help:  ## Lista los comandos
 	@grep -E '^[a-z-]+:.*##' Makefile | sed 's/:.*##/ -/'
@@ -49,6 +49,9 @@ bench-api:  ## Paso 8: carga sobre la API con K procesos, p. ej. make bench-api 
 	done
 	$(RUN) python bench/bench_api.py report
 	$(COMPOSE) up -d --force-recreate api
+
+static:  ## Exporta la demo estática a web/data/ para GitHub Pages (requiere make up)
+	$(COMPOSE) run --rm --user $$(id -u):$$(id -g) worker python -m sitio.static_site
 
 psql:  ## Abre una consola psql
 	$(COMPOSE) exec db psql -U $${POSTGRES_USER:-sitio} $${POSTGRES_DB:-sitio}
