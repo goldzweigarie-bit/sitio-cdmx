@@ -17,18 +17,20 @@ import threading
 from contextlib import asynccontextmanager
 from typing import Literal
 
+import h3
 import routing
 import weights as W
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import Response
 from psycopg import sql
-from psycopg_pool import ConnectionPool
+from psycopg_pool import ConnectionPool, PoolTimeout
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://sitio:sitio@localhost:5433/sitio")
 
 # Un pool pequeño por proceso worker. Acotado: una ráfaga de peticiones espera una
 # conexión en lugar de abrir una por petición.
-pool = ConnectionPool(DATABASE_URL, min_size=1, max_size=5, open=False)
+H3_RES = 9
+pool = ConnectionPool(DATABASE_URL, min_size=1, max_size=5, open=False, timeout=10)
 
 
 @asynccontextmanager
@@ -39,6 +41,14 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="sitio-cdmx", lifespan=lifespan)
+
+
+@app.exception_handler(PoolTimeout)
+def pool_exhausted(_, __) -> Response:
+    """Pool saturado: 503 con Retry-After en lugar de un 500. Es la respuesta correcta de
+    un recurso acotado bajo sobrecarga, y el cliente sabe que puede reintentar."""
+    return Response("pool de conexiones saturado", status_code=503, headers={"Retry-After": "1"})
+
 
 NUMERIC = ("smallint", "integer", "bigint", "real", "double precision", "numeric")
 
@@ -209,20 +219,17 @@ def catchment(
     times = routing.reachable(net, start, minutes * 60, mode)
     if len(times) < 3:
         raise HTTPException(422, "el punto está fuera de la red vial")
-    xs = [net.coords[n][0] for n in times]
-    ys = [net.coords[n][1] for n in times]
+    # Celdas H3 que contienen algún nodo alcanzado. Se calcula aquí y no con un polígono
+    # en PostGIS: la consulta queda en buscar <= 317 celdas por índice, así cada petición
+    # ocupa su conexión del pool solo unos milisegundos.
+    cells = sorted({h3.latlng_to_cell(net.coords[n][1], net.coords[n][0], H3_RES) for n in times})
     q = """
-        WITH pts AS (
-          SELECT ST_SetSRID(ST_MakePoint(x, y), 4326) AS g
-          FROM unnest(%s::float8[], %s::float8[]) AS t(x, y)
-        ),
-        hull AS (SELECT ST_ConcaveHull(ST_Collect(g), 0.3) AS g FROM pts),
-        cells AS (
-          SELECT h.h3_index FROM h3_grid h, hull WHERE ST_Intersects(h.geometry, hull.g)
+        WITH cells AS (
+          SELECT g.h3_index, g.geometry FROM h3_grid g WHERE g.h3_index = ANY(%s)
         )
         SELECT json_build_object(
           'type', 'Feature',
-          'geometry', ST_AsGeoJSON((SELECT g FROM hull), 6)::json,
+          'geometry', ST_AsGeoJSON((SELECT ST_Union(geometry) FROM cells), 6)::json,
           'properties', json_build_object(
             'mode', %s::text, 'minutes', %s::float8, 'nodes', %s::int,
             'cells', (SELECT count(*) FROM cells),
@@ -238,5 +245,5 @@ def catchment(
         )::text
     """
     with pool.connection() as conn:
-        (body,) = conn.execute(q, (xs, ys, mode, minutes, len(times))).fetchone()
+        (body,) = conn.execute(q, (cells, mode, minutes, len(times))).fetchone()
     return _geojson(body)
