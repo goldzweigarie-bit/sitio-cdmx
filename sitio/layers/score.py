@@ -25,7 +25,7 @@ import pandas as pd
 
 from .. import db
 from ..config import CLEAN_DIR, CRS_METRIC
-from ..scoring import WEIGHTS, normalize, score
+from ..scoring import FEATURES, WEIGHTS, normalize, score
 from . import boundaries
 
 DOWNLOADS: list[str] = []  # no descarga nada: combina capas ya procesadas
@@ -50,6 +50,26 @@ def ring_sum(values: pd.Series, k: int) -> pd.Series:
         {cell: sum(lookup.get(n, 0.0) for n in h3.grid_disk(cell, k)) for cell in values.index},
         dtype="float64",
     )
+
+
+def fill_from_neighbors(values: pd.Series, k_max: int = 2) -> tuple[pd.Series, pd.Series]:
+    """Rellena celdas sin dato con la media de sus vecinas H3 que sí tienen, buscando en
+    anillos k = 1..k_max. Devuelve (valores, cómo se obtuvo cada uno): "medido",
+    "vecinas k=1", "vecinas k=2" o NaN si ninguna vecina tiene dato."""
+    import h3
+
+    known = values.dropna().to_dict()
+    out = values.copy()
+    source = pd.Series(pd.NA, index=values.index, dtype="object")
+    source[values.notna()] = "medido"
+    for cell in values.index[values.isna()]:
+        for k in range(1, k_max + 1):
+            near = [known[n] for n in h3.grid_disk(cell, k) if n in known]
+            if near:
+                out[cell] = sum(near) / len(near)
+                source[cell] = f"vecinas k={k}"
+                break
+    return out, source
 
 
 def dist_to_primary(grid: gpd.GeoDataFrame, edges: pd.DataFrame) -> pd.Series:
@@ -81,15 +101,20 @@ def features() -> pd.DataFrame:
     f["competition"] = ring_sum(big_retail, K_COMPETITION)
     shops = (denue["est_retail"] + denue["est_food_service"]).reindex(idx)
     f["street_activity"] = shops
+    f["street_source"] = "solo DENUE"
     sv_path = CLEAN_DIR / "streetview" / "streetview_h3.parquet"
     if sv_path.exists():
         sv = pd.read_parquet(sv_path).set_index("h3_index")
         if "pedestrian" in sv.columns and sv["pedestrian"].notna().sum() > 30:
-            # Mitad comercios del DENUE, mitad banqueta + personas en las imágenes de calle
-            ped = sv["pedestrian"].reindex(idx)
-            f["street_activity"] = (
-                shops.rank(pct=True) + ped.rank(pct=True).fillna(ped.rank(pct=True).median())
-            ) / 2
+            # Mitad comercios del DENUE, mitad banqueta + personas en las imágenes de calle.
+            # Una celda sin imágenes toma la media de sus vecinas; si tampoco hay, queda
+            # solo con el DENUE. Antes se rellenaba con la mediana, lo que empujaba a 0.5
+            # justo a las celdas sin cobertura, incluidas algunas del top 10.
+            ped, source = fill_from_neighbors(sv["pedestrian"].reindex(idx))
+            shops_rank = shops.rank(pct=True)
+            ped_rank = ped.rank(pct=True)
+            f["street_activity"] = ((shops_rank + ped_rank) / 2).fillna(shops_rank)
+            f["street_source"] = source.fillna("solo DENUE")
     f["large_share"] = buildings["large_share"]
     f["coverage"] = buildings["coverage"]
     return f.reindex(idx)
@@ -98,7 +123,7 @@ def features() -> pd.DataFrame:
 def process() -> None:
     f = features()
     risk = _read("hazards", "hazards_h3.parquet").set_index("h3_index")["risk"].reindex(f.index)
-    z = normalize(f)
+    z = normalize(f[list(FEATURES)])
 
     out = pd.DataFrame(index=f.index)
     for profile, weights in WEIGHTS.items():
@@ -106,13 +131,15 @@ def process() -> None:
         out[f"{profile}_score"] = s["score"]
         out[f"{profile}_base"] = s["base"]
     out["risk"] = risk
+    out["street_source"] = f["street_source"]
     out = out.join(z.add_prefix("z_").round(3)).reset_index(names="h3_index")
 
     OUT.mkdir(parents=True, exist_ok=True)
     out.to_parquet(OUT / "score_h3.parquet", index=False)
     f.reset_index(names="h3_index").to_parquet(OUT / "features_h3.parquet", index=False)
     db.write_layer(out, "score")
-    db.write_layer(f.reset_index(names="h3_index").round(1), "features")
+    feats = f.reset_index(names="h3_index")
+    db.write_layer(feats.round({c: 1 for c in FEATURES}), "features")
 
     _sanity(out, f)
 

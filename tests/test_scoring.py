@@ -36,3 +36,19 @@ def test_score_applies_weights_and_risk():
     out = score(z, WEIGHTS["retail"], risk=pd.Series([0.5, 0.0]))
     assert out["base"].tolist() == [100.0, 0.0]
     assert out["score"].tolist() == [50.0, 0.0]
+
+
+def test_fill_from_neighbors_uses_rings_and_marks_source():
+    h3 = pytest.importorskip("h3")
+    pytest.importorskip("geopandas")
+    from sitio.layers.score import fill_from_neighbors
+
+    center = h3.latlng_to_cell(19.48, -99.18, 9)
+    ring1 = sorted(h3.grid_ring(center, 1))
+    far = sorted(h3.grid_ring(center, 4))[0]
+    values = pd.Series({center: None, ring1[0]: 0.2, ring1[1]: 0.4, far: None}, dtype="float64")
+    out, source = fill_from_neighbors(values, k_max=2)
+    assert out[center] == pytest.approx(0.3)
+    assert source[center] == "vecinas k=1"
+    assert source[ring1[0]] == "medido"
+    assert pd.isna(out[far]) and pd.isna(source[far])
