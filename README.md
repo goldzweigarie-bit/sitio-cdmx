@@ -7,6 +7,10 @@ muestran en un mapa interactivo.
 
 Estado: semana 4. Capas listas: límites + cuadrícula, censo, vialidades, DENUE, edificios, peligros e imágenes de calle de Mapillary segmentadas con SegFormer; calificación comercial e industrial; API con pesos ajustables y áreas de influencia; benchmarks de ingesta, morfología, segmentación y carga sobre la API.
 
+**Demo:** <https://goldzweigarie-bit.github.io/sitio-cdmx/>. Es una versión estática: la
+calificación y los pesos se recalculan en el navegador con la misma fórmula que la API, pero
+"soltar un sitio" necesita la red vial y la API, así que solo funciona al correrlo localmente.
+
 ## Inicio rápido
 
 Requiere Docker Desktop y `make`.
@@ -62,6 +66,17 @@ db/init/          SQL que corre al crear la base
 bench/            scripts de benchmark, trazas y resultados
 tests/            pytest
 ```
+
+## Demo estática (GitHub Pages)
+
+```bash
+make up && make static        # exporta la API en marcha a web/data/ (~550 KB)
+open "http://localhost:8080/?static"   # la misma página, leyendo solo web/data/
+```
+
+Al subir a `main` un cambio en `web/`, el flujo `.github/workflows/pages.yml` publica
+`index.html`, `static.js` y `data/`. Los datos se suben al repositorio porque CI no tiene la
+base: vuelve a correr `make static` después de `make all` para actualizarlos.
 
 ## Benchmarks
 

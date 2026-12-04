@@ -1,5 +1,7 @@
 # Data never goes in git: it is re-downloadable and large
 data/
+# ...except the static demo export (~550 KB of aggregated results, see `make static`)
+!web/data/
 snapshots/
 bench/traces/*.json
 

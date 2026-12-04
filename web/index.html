@@ -6,6 +6,7 @@
   <title>Sitio CDMX · Azcapotzalco</title>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="static.js"></script>
   <style>
     html, body, #map { margin: 0; height: 100%; font: 14px/1.4 system-ui, sans-serif; }
     #panel {
@@ -36,6 +37,7 @@
     #site td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
     .hint { font-size: 12px; color: #666; margin: 4px 0; }
     button.reset { margin-top: 6px; font-size: 12px; cursor: pointer; }
+    #about { margin-top: 12px; padding-top: 8px; border-top: 1px solid #eee; font-size: 11px; color: #777; }
   </style>
 </head>
 <body>
@@ -74,7 +76,7 @@
   <div id="legend"></div>
 
   <h2>Soltar un sitio</h2>
-  <p class="hint">Haz clic en el mapa para ver su área de influencia.</p>
+  <p class="hint" id="site-hint">Haz clic en el mapa para ver su área de influencia.</p>
   <label for="mode">Modo</label>
   <select id="mode">
     <option value="walk">A pie</option>
@@ -86,6 +88,7 @@
   </div>
   <div id="site"></div>
   <div id="status"></div>
+  <div id="about"></div>
 </div>
 <script>
 const COLORS = ["#f1eef6", "#bdc9e1", "#74a9cf", "#2b8cbe", "#045a8d"];
@@ -134,6 +137,13 @@ async function getJSON(url) {
   return res.json();
 }
 
+/* La API en marcha o, en la demo estática, los archivos de data/ (static.js). */
+async function api(path, params = new URLSearchParams()) {
+  if (STATIC_MODE) return StaticAPI.get(path, params);
+  const qs = params.toString();
+  return getJSON(`/api/${path}${qs ? `?${qs}` : ""}`);
+}
+
 /* ---- Calificación con pesos propios ---- */
 function buildSliders() {
   const profile = $("profile").value;
@@ -163,7 +173,7 @@ async function loadScore() {
   meta.features.forEach((k) => params.set(k, $(`w-${k}`).value));
   $("status").textContent = "Calculando…";
   try {
-    data = await getJSON(`/api/score?${params}`);
+    data = await api("score", params);
     $("status").textContent = "";
   } catch (e) { $("status").textContent = e.message; return; }
   field = $("metric").value;
@@ -177,7 +187,7 @@ async function loadLayer() {
   $("field").innerHTML = layers[layer].map((f) => `<option>${f}</option>`).join("");
   $("status").textContent = "Cargando…";
   try {
-    data = await getJSON(`/api/hexes?layer=${encodeURIComponent(layer)}`);
+    data = await api("hexes", new URLSearchParams({ layer }));
     $("status").textContent = "";
   } catch (e) { $("status").textContent = e.message; return; }
   field = $("field").value;
@@ -195,13 +205,14 @@ function showTab(tab) {
 
 /* ---- Soltar un sitio ---- */
 async function dropSite(lngLat) {
+  if (STATIC_MODE) return;  // sin red vial ni API en la demo estática
   const params = new URLSearchParams({
     lat: lngLat.lat.toFixed(6), lng: lngLat.lng.toFixed(6),
     minutes: $("minutes").value, mode: $("mode").value,
   });
   $("site").textContent = "Calculando área de influencia…";
   let f;
-  try { f = await getJSON(`/api/catchment?${params}`); }
+  try { f = await api("catchment", params); }
   catch (e) { $("site").textContent = e.message; return; }
   map.getSource("catchment").setData(f);
   map.getSource("pin").setData({ type: "Point", coordinates: [lngLat.lng, lngLat.lat] });
@@ -235,17 +246,32 @@ map.on("load", async () => {
                  paint: { "circle-radius": 6, "circle-color": "#e6550d",
                           "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
 
+  if (STATIC_MODE) {
+    $("site-hint").innerHTML = "No disponible en esta demo estática: necesita la red vial y la API. "
+      + "Corre el proyecto localmente (<code>make up</code>) para usarlo.";
+    $("mode").disabled = $("minutes").disabled = true;
+  }
   try {
-    const b = await fetch("/api/boundary");
-    if (b.ok) {
-      map.addSource("boundary", { type: "geojson", data: await b.json() });
+    const b = await api("boundary").catch(() => null);
+    if (b) {
+      map.addSource("boundary", { type: "geojson", data: b });
       map.addLayer({ id: "boundary", type: "line", source: "boundary",
                      paint: { "line-color": "#222", "line-width": 1.5 } });
     }
-    [layers, meta] = await Promise.all([getJSON("/api/layers"), getJSON("/api/weights")]);
+    [layers, meta] = await Promise.all([api("layers"), api("weights")]);
   } catch (e) {
-    $("status").textContent = "No se alcanza la API. ¿Está corriendo `make up`?";
+    $("status").textContent = STATIC_MODE
+      ? `No se pudieron leer los datos de la demo: ${e.message}`
+      : "No se alcanza la API. ¿Está corriendo `make up`?";
     return;
+  }
+  const repo = '<a href="https://github.com/goldzweigarie-bit/sitio-cdmx">Código y datos en GitHub</a>';
+  if (STATIC_MODE) {
+    const m = await api("meta").catch(() => null);
+    const when = m ? new Date(m.exported_at).toLocaleDateString("es-MX", { dateStyle: "long" }) : "";
+    $("about").innerHTML = `Demo estática${when ? `, datos del ${when}` : ""}. ${repo}.`;
+  } else {
+    $("about").innerHTML = repo;
   }
   $("layer").innerHTML = Object.keys(layers).map((n) => `<option>${n}</option>`).join("");
   $("layer").onchange = loadLayer;
