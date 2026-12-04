@@ -118,6 +118,9 @@ async def afetch(force: bool = False):
         pts = pd.DataFrame([p for r in results for p in r])
         if pts.empty:
             raise FetchError("las teselas no traen imágenes: revisa el token")
+        if pts["id"].dtype.kind == "f":  # un id flotante perdió dígitos: la API no lo encontrará
+            raise FetchError("los id de las teselas llegaron como flotantes")
+        pts["id"] = pts["id"].astype("int64").astype(str)
         pts = pts.drop_duplicates("id")
         pts["h3_index"] = [
             h3.latlng_to_cell(la, lo, H3_RES) for la, lo in zip(pts["lat"], pts["lng"], strict=True)
@@ -142,7 +145,16 @@ async def afetch(force: bool = False):
         )
         events += _shift(trace, offset, "metadatos")
         sample["thumb_url"] = [u if isinstance(u, str) else None for u in urls]
+        failed = [u for u in urls if isinstance(u, BaseException)]
         sample = sample.dropna(subset=["thumb_url"])
+        if sample.empty:
+            detail = f" Primer error: {failed[0]}" if failed else ""
+            raise FetchError(
+                f"0 de {len(urls)} imágenes devolvieron miniatura: el token lee las teselas "
+                f"pero no la API de imágenes.{detail}"
+            )
+        if failed:
+            print(f"aviso: {len(failed)} de {len(urls)} imágenes sin miniatura")
 
         # 3. Descarga de miniaturas
         IMG.mkdir(parents=True, exist_ok=True)
@@ -163,7 +175,9 @@ async def afetch(force: bool = False):
         )
         events += _shift(trace, offset, "imagen")
 
-    ok = [not isinstance(s, BaseException) for s in sizes]
+    ok = pd.Series(
+        [not isinstance(s, BaseException) for s in sizes], index=sample.index, dtype=bool
+    )
     sample = sample[ok].drop(columns="thumb_url")  # las URL firmadas caducan: no se guardan
     sample.to_parquet(SAMPLE, index=False)
     mb = sum(s for s in sizes if not isinstance(s, BaseException)) / 1e6
